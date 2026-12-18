@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D 国际象棋 · 中世纪黑白对弈</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="canvas-container"></div>
+
+    <!-- Start Screen Overlay (3 Vertically Stacked Options) -->
+    <div id="start-menu" class="start-overlay">
+      <div class="start-content">
+        <div class="start-tag">MEDIEVAL TACTICAL CHESS // 3D</div>
+        <h1 class="start-title">中世纪 3D 国际象棋</h1>
+        <p class="start-desc">实木雕琢立体棋盘 · 白黑军团实景对弈</p>
+
+        <div class="menu-stack">
+          <button class="menu-option" id="menu-pve">
+            <span class="menu-idx">01</span>
+            <div class="menu-info">
+              <strong>人机对战</strong>
+              <span>执白迎战黑方 AI 军团 · 支持三档难度</span>
+            </div>
+            <span class="menu-arrow">→</span>
+          </button>
+
+          <button class="menu-option" id="menu-pvp">
+            <span class="menu-idx">02</span>
+            <div class="menu-info">
+              <strong>本地双人</strong>
+              <span>同屏黑白双方轮流指挥作战</span>
+            </div>
+            <span class="menu-arrow">→</span>
+          </button>
+
+          <button class="menu-option" id="menu-online">
+            <span class="menu-idx">03</span>
+            <div class="menu-info">
+              <strong>联机对战</strong>
+              <span>创建或加入房间号 · 双端实时同步对弈</span>
+            </div>
+            <span class="menu-arrow">→</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Online Lobby Modal -->
+    <div id="online-modal" class="modal-backdrop hidden">
+      <div class="modal-card online-card">
+        <h3>联机对战大厅</h3>
+        <p>在同一浏览器打开两个标签页，或通过房间号实时同步联机对弈</p>
+
+        <div class="online-block">
+          <button id="btn-create-room" class="hud-btn accent full-w">创建房间（我方执白）</button>
+          <div id="created-room-box" class="room-code-box hidden">
+            <span>房间号：</span>
+            <strong id="room-code-display">----</strong>
+            <span class="room-wait" id="room-wait-text">等待黑方加入...</span>
+          </div>
+        </div>
+
+        <div class="online-divider">或加入已有房间</div>
+
+        <div class="online-join-row">
+          <input id="input-room-code" class="hud-input" type="text" placeholder="输入房间号 (如 4829)" maxlength="8" />
+          <button id="btn-join-room" class="hud-btn">加入（执黑）</button>
+        </div>
+
+        <div class="modal-actions" style="margin-top: 16px;">
+          <button id="btn-online-cancel" class="hud-btn">返回主菜单</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Status Bar (hidden while in start menu) -->
+    <header class="hud-top game-hud hidden">
+      <div class="brand">
+        <span class="brand-crest">♛</span>
+        <div>
+          <h1>3D 国际象棋</h1>
+          <p class="subtitle" id="mode-subtitle">中世纪黑白军团 · 人机对战</p>
+        </div>
+      </div>
+
+      <div class="status-pill" id="status-pill">
+        <span class="turn-dot white" id="turn-dot"></span>
+        <span id="status-text">白方走棋</span>
+      </div>
+
+      <div class="top-actions">
+        <select id="difficulty-select" class="hud-select" title="AI 难度">
+          <option value="easy">AI 简单</option>
+          <option value="medium" selected>AI 中等</option>
+          <option value="hard">AI 困难</option>
+        </select>
+        <button id="btn-menu" class="hud-btn">主菜单</button>
+        <button id="btn-sound" class="hud-btn icon-btn" title="音效开关">🔊</button>
+      </div>
+    </header>
+
+    <!-- Left Floating Controls -->
+    <aside class="hud-left game-hud hidden">
+      <div class="panel-section">
+        <div class="panel-label">视角切换</div>
+        <div class="btn-grid">
+          <button class="hud-btn active" data-cam="white">白方</button>
+          <button class="hud-btn" data-cam="black">黑方</button>
+          <button class="hud-btn" data-cam="showcase">立体斜视</button>
+          <button class="hud-btn" data-cam="top">俯视</button>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="panel-label">对局操作</div>
+        <div class="btn-col">
+          <button id="btn-undo" class="hud-btn">↶ 悔棋</button>
+          <button id="btn-restart" class="hud-btn accent">⟳ 重新开局</button>
+        </div>
+      </div>
+
+      <div class="panel-hint">
+        选中棋子后悬停预览落点：<br />
+        <span style="color:#5bb8ff">蓝色虚影</span>=可走 · <span style="color:#ff5b62">红色轮廓</span>=超范围<br />
+        右键 / 拖拽旋转视角 · 滚轮缩放
+      </div>
+    </aside>
+
+    <!-- Right Floating Panel -->
+    <aside class="hud-right game-hud hidden">
+      <div class="panel-section">
+        <div class="panel-label">白方吃子</div>
+        <div class="captured-row" id="captured-by-white"></div>
+      </div>
+      <div class="panel-section">
+        <div class="panel-label">黑方吃子</div>
+        <div class="captured-row" id="captured-by-black"></div>
+      </div>
+      <div class="panel-section history-section">
+        <div class="panel-label">棋谱记录</div>
+        <div class="move-list" id="move-list">
+          <div class="empty-history">尚未走棋</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Bottom-Right Delta Force Style Tactical Turn Counter -->
+    <div class="delta-turn-hud game-hud hidden" id="delta-turn-hud">
+      <div class="delta-accent-bar"></div>
+      <div class="delta-body">
+        <div class="delta-top-meta">
+          <span class="delta-tag">ROUND // 回合</span>
+          <span class="delta-side-badge" id="delta-side-badge">WHITE</span>
+        </div>
+        <div class="delta-digits-row">
+          <span class="delta-main-num" id="delta-turn-num">01</span>
+          <span class="delta-slash">/</span>
+          <div class="delta-sub-col">
+            <span class="delta-sub-num" id="delta-ply-num">00</span>
+            <span class="delta-sub-label">STEPS</span>
+          </div>
+        </div>
+        <div class="delta-ticks">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pawn Promotion Modal -->
+    <div id="promotion-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <h3>兵底线升变</h3>
+        <p>请选择升变的棋子</p>
+        <div class="promo-choices">
+          <button class="promo-btn" data-promo="q"><span>♛</span><b>后</b></button>
+          <button class="promo-btn" data-promo="r"><span>♜</span><b>车</b></button>
+          <button class="promo-btn" data-promo="b"><span>♝</span><b>象</b></button>
+          <button class="promo-btn" data-promo="n"><span>♞</span><b>马</b></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Banner -->
+    <div id="gameover-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <h3 id="gameover-title">对局结束</h3>
+        <p id="gameover-desc"></p>
+        <div class="modal-actions">
+          <button id="btn-gameover-review" class="hud-btn">查看棋盘</button>
+          <button id="btn-gameover-restart" class="hud-btn accent">再来一局</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

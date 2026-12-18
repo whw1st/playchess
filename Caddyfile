@@ -1,0 +1,4 @@
+playchess.makeagent.cn {
+    encode gzip zstd
+    reverse_proxy playchess:80
+}

@@ -1,0 +1,30 @@
+# Optional overlay: enables Caddy reverse proxy with automatic HTTPS on ports 80 & 443.
+# Usage (when host ports 80/443 are NOT occupied by another Nginx/web server):
+#   docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d --build
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: playchess-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+    depends_on:
+      - playchess
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - playchess-net
+
+volumes:
+  caddy_data:
+  caddy_config:

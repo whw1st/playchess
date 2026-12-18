@@ -1,0 +1,1257 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { buildChessBoard, squareToWorld } from './board.js';
+import { createPieceMaterials, createChessPieceMesh, createGhostPieceMesh } from './pieces.js';
+import {
+  createPawnPierceVFX,
+  createFlyingArrowMesh,
+  createSonicWindRingVFX,
+  createArrowImpactVFX,
+  createHoofTrampleVFX,
+  createChariotBlastVFX,
+  createQueenArcaneVFX,
+  createKingThunderVFX,
+} from './vfx.js';
+import { chessAudio } from '../audio/sound.js';
+
+function lerpAngle(a, b, t) {
+  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}
+
+export class ChessScene {
+  constructor(container, onSquareClick) {
+    this.container = container;
+    this.onSquareClick = onSquareClick;
+
+    this.pieceMeshes = new Map();
+    this.activeSequence = null; // cinematic walk + sword-pierce kill sequence
+    this.extraWalks = []; // castling rook walk
+    this.launchAnims = []; // defeated piece tumbling off the board
+    this.vfxEffects = [];
+    this.cameraAnim = null;
+    this.menuOrbitActive = true; // slow cinematic orbit while start menu is open
+
+    this.shakeTime = 0;
+    this.shakeIntensity = 0;
+
+    this.selectedSquare = null;
+    this.selectedPiece = null;
+    this.legalTargetSet = new Set();
+    this.ghostLegal = null;
+    this.ghostIllegal = null;
+    this.hoveredSquare = null;
+    this.checkSquare = null;
+    this.clock = new THREE.Clock();
+
+    this._initRenderer();
+    this._initSceneAndLights();
+    this._initBoardAndIndicators();
+    this._initInteraction();
+    this._startLoop();
+  }
+
+  _initRenderer() {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    this.container.appendChild(this.renderer.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 100);
+    this.camera.position.set(6.8, 6.2, 8.2);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.065;
+    this.controls.target.set(0, -0.1, 0);
+    this.controls.minDistance = 4.5;
+    this.controls.maxDistance = 20;
+    this.controls.maxPolarAngle = Math.PI * 0.475;
+    this.controls.minPolarAngle = 0.12;
+
+    this._onResize = () => {
+      const nw = this.container.clientWidth || window.innerWidth;
+      const nh = this.container.clientHeight || window.innerHeight;
+      this.camera.aspect = nw / nh;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(nw, nh);
+    };
+    window.addEventListener('resize', this._onResize);
+  }
+
+  _initSceneAndLights() {
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x141110);
+    this.scene.fog = new THREE.FogExp2(0x141110, 0.022);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+    this.scene.environmentIntensity = 0.58;
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    const hemi = new THREE.HemisphereLight(0xfff1dc, 0x261a14, 0.56);
+    this.scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xffe9cc, 2.15);
+    keyLight.position.set(7.5, 11.2, 6.8);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 2;
+    keyLight.shadow.camera.far = 30;
+    const d = 8.5;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.015;
+    this.scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xbcd2f0, 0.78);
+    fillLight.position.set(-8.5, 7.5, -5.5);
+    this.scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffcf96, 0.68);
+    rimLight.position.set(0.5, 5.2, -10.5);
+    this.scene.add(rimLight);
+  }
+
+  _initBoardAndIndicators() {
+    const { boardGroup, tileMeshes } = buildChessBoard();
+    this.scene.add(boardGroup);
+    this.tileMeshes = tileMeshes;
+
+    this.pieceMaterials = createPieceMaterials();
+    this.piecesGroup = new THREE.Group();
+    this.scene.add(this.piecesGroup);
+
+    this.ghostGroup = new THREE.Group();
+    this.scene.add(this.ghostGroup);
+
+    this.vfxGroup = new THREE.Group();
+    this.scene.add(this.vfxGroup);
+
+    this.indicatorsGroup = new THREE.Group();
+    this.scene.add(this.indicatorsGroup);
+
+    this.lastMoveGroup = new THREE.Group();
+    this.scene.add(this.lastMoveGroup);
+
+    const makeSquareBorder = (outer, inner) => {
+      const s = new THREE.Shape();
+      s.moveTo(-outer, -outer);
+      s.lineTo(outer, -outer);
+      s.lineTo(outer, outer);
+      s.lineTo(-outer, outer);
+      s.closePath();
+      const hole = new THREE.Path();
+      hole.moveTo(-inner, -inner);
+      hole.lineTo(inner, -inner);
+      hole.lineTo(inner, inner);
+      hole.lineTo(-inner, inner);
+      hole.closePath();
+      s.holes.push(hole);
+      return new THREE.ShapeGeometry(s);
+    };
+
+    this.selectionHighlight = new THREE.Mesh(
+      makeSquareBorder(0.485, 0.415),
+      new THREE.MeshBasicMaterial({
+        color: 0xf4c869,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.selectionHighlight.rotation.x = -Math.PI / 2;
+    this.selectionHighlight.position.y = 0.009;
+    this.selectionHighlight.visible = false;
+    this.scene.add(this.selectionHighlight);
+
+    // Check warning: Glowing Red Square under the King
+    this.checkHighlight = new THREE.Group();
+    const checkFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.97, 0.97),
+      new THREE.MeshBasicMaterial({
+        color: 0xe61926,
+        transparent: true,
+        opacity: 0.52,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    checkFill.rotation.x = -Math.PI / 2;
+
+    const checkBorder = new THREE.Mesh(
+      makeSquareBorder(0.49, 0.40),
+      new THREE.MeshBasicMaterial({
+        color: 0xff303d,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    checkBorder.rotation.x = -Math.PI / 2;
+    checkBorder.position.y = 0.002;
+
+    this.checkFillMat = checkFill.material;
+    this.checkBorderMat = checkBorder.material;
+    this.checkHighlight.add(checkFill, checkBorder);
+    this.checkHighlight.position.y = 0.011;
+    this.checkHighlight.visible = false;
+    this.scene.add(this.checkHighlight);
+
+    this.hoverHighlight = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.96, 0.96),
+      new THREE.MeshBasicMaterial({
+        color: 0xffe4b3,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+      })
+    );
+    this.hoverHighlight.rotation.x = -Math.PI / 2;
+    this.hoverHighlight.position.y = 0.005;
+    this.hoverHighlight.visible = false;
+    this.scene.add(this.hoverHighlight);
+  }
+
+  _initInteraction() {
+    this.raycaster = new THREE.Raycaster();
+    this.pointer = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+    const dom = this.renderer.domElement;
+
+    dom.addEventListener('pointerdown', (e) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    });
+
+    dom.addEventListener('pointermove', (e) => {
+      if (this.menuOrbitActive || this.activeSequence) {
+        this.hoverHighlight.visible = false;
+        this._updateGhostPreview(null);
+        return;
+      }
+      const sq = this._raycastSquare(e);
+      this.hoveredSquare = sq;
+      if (sq) {
+        const { x, z } = squareToWorld(sq.row, sq.col);
+        this.hoverHighlight.position.set(x, 0.005, z);
+        this.hoverHighlight.visible = true;
+        dom.style.cursor = 'pointer';
+      } else {
+        this.hoverHighlight.visible = false;
+        dom.style.cursor = 'grab';
+      }
+      this._updateGhostPreview(sq);
+    });
+
+    dom.addEventListener('pointerleave', () => {
+      this.hoveredSquare = null;
+      this.hoverHighlight.visible = false;
+      this._updateGhostPreview(null);
+    });
+
+    dom.addEventListener('pointerup', (e) => {
+      if (this.menuOrbitActive || this.activeSequence) return;
+      const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+      if (dist > 6) return;
+      const sq = this._raycastSquare(e);
+      if (sq && this.onSquareClick) {
+        this.onSquareClick(sq.row, sq.col);
+      }
+    });
+  }
+
+  setMenuMode(active) {
+    this.menuOrbitActive = active;
+    if (!active) {
+      this.setCameraPreset('white');
+    }
+  }
+
+  _raycastSquare(event) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+
+    const pieceTargets = [];
+    this.pieceMeshes.forEach((mesh) => {
+      if (mesh.userData.onBoard) pieceTargets.push(mesh);
+    });
+    const pieceHits = this.raycaster.intersectObjects(pieceTargets, true);
+    if (pieceHits.length > 0) {
+      let obj = pieceHits[0].object;
+      while (obj && !obj.userData.isPiece) obj = obj.parent;
+      if (obj && obj.userData.row !== undefined) {
+        return { row: obj.userData.row, col: obj.userData.col };
+      }
+    }
+
+    const tileHits = this.raycaster.intersectObjects(this.tileMeshes, false);
+    if (tileHits.length > 0) {
+      const { row, col } = tileHits[0].object.userData;
+      return { row, col };
+    }
+    return null;
+  }
+
+  _clearGhostMeshes() {
+    if (this.ghostLegal) {
+      this.ghostGroup.remove(this.ghostLegal);
+      this.ghostLegal = null;
+    }
+    if (this.ghostIllegal) {
+      this.ghostGroup.remove(this.ghostIllegal);
+      this.ghostIllegal = null;
+    }
+  }
+
+  _updateGhostPreview(sq) {
+    if (!this.selectedSquare || !this.selectedPiece || !sq) {
+      if (this.ghostLegal) this.ghostLegal.visible = false;
+      if (this.ghostIllegal) this.ghostIllegal.visible = false;
+      return;
+    }
+    if (sq.row === this.selectedSquare.row && sq.col === this.selectedSquare.col) {
+      if (this.ghostLegal) this.ghostLegal.visible = false;
+      if (this.ghostIllegal) this.ghostIllegal.visible = false;
+      return;
+    }
+
+    const key = `${sq.row},${sq.col}`;
+    const isLegal = this.legalTargetSet.has(key);
+    const { x, z } = squareToWorld(sq.row, sq.col);
+
+    if (isLegal) {
+      if (this.ghostLegal) {
+        this.ghostLegal.position.set(x, 0.01, z);
+        this.ghostLegal.visible = true;
+      }
+      if (this.ghostIllegal) this.ghostIllegal.visible = false;
+    } else {
+      if (this.ghostIllegal) {
+        this.ghostIllegal.position.set(x, 0.01, z);
+        this.ghostIllegal.visible = true;
+      }
+      if (this.ghostLegal) this.ghostLegal.visible = false;
+    }
+  }
+
+  _getCapturedSlotPos(sideColor, index) {
+    const sideX = sideColor === 'w' ? 5.85 : -5.85;
+    const colIdx = Math.floor(index / 8);
+    const rowIdx = index % 8;
+    const tx = sideX + (sideX > 0 ? colIdx * 0.9 : -colIdx * 0.9);
+    const tz = (rowIdx - 3.5) * 0.86;
+    return new THREE.Vector3(tx, -0.88, tz);
+  }
+
+  /**
+   * Plays the complete cinematic movement sequence:
+   * - Smoothly switches camera into piece-movement tracking view
+   * - Character turns & slowly walks / marches / gallops / rolls to target
+   * - If capture: dramatic sword windup -> FULL BODY PIERCE beam + exit sparks -> victim flies off tumbling!
+   * - Restores camera smoothly back to tactical view when finished
+   */
+  playMoveSequence(record, engine, onComplete) {
+    const attackerMesh = this.pieceMeshes.get(record.piece.id);
+    if (!attackerMesh) {
+      this.syncBoard(engine, false);
+      if (onComplete) onComplete();
+      return;
+    }
+
+    // Cancel any previous camera transition
+    this.cameraAnim = null;
+
+    const savedCamPos = this.camera.position.clone();
+    const savedCamTarget = this.controls.target.clone();
+
+    const startPos = attackerMesh.position.clone();
+    const destWorld = squareToWorld(record.to.row, record.to.col);
+    const endPos = new THREE.Vector3(destWorld.x, 0, destWorld.z);
+
+    const dx = endPos.x - startPos.x;
+    const dz = endPos.z - startPos.z;
+    const totalDist = Math.max(0.01, Math.hypot(dx, dz));
+    const dirVec = new THREE.Vector3(dx / totalDist, 0, dz / totalDist);
+    // Local forward of every character is -Z -> yaw = atan2(-dx, -dz)
+    const travelYaw = Math.atan2(-dx, -dz);
+
+    // Compute cinematic follow-camera offset (angled behind & slightly to the side of travel)
+    const sideVec = new THREE.Vector3(-dirVec.z, 0, dirVec.x);
+    const isCapture = !!record.captured;
+    const pieceType = record.piece.type;
+    const isArcherKill = isCapture && pieceType === 'b';
+
+    let victimMesh = null;
+    let victimPos = null;
+    let victimSlotPos = null;
+    if (isCapture) {
+      victimMesh = this.pieceMeshes.get(record.captured.id);
+      const capSq = record.isEnPassant && record.enPassantCapturePos ? record.enPassantCapturePos : record.to;
+      const vw = squareToWorld(capSq.row, capSq.col);
+      victimPos = new THREE.Vector3(vw.x, 0, vw.z);
+      const capList = engine.captured[record.piece.color];
+      victimSlotPos = this._getCapturedSlotPos(record.piece.color, Math.max(0, capList.length - 1));
+    }
+
+    // Approach stop point (Archers fire from their starting square first, then march in!)
+    const strikeDist = isCapture && !isArcherKill ? Math.min(0.64, totalDist * 0.65) : 0;
+    const approachEndPos =
+      isCapture && !isArcherKill
+        ? victimPos.clone().addScaledVector(dirVec, -strikeDist)
+        : endPos.clone();
+    const walkDist = startPos.distanceTo(approachEndPos);
+    const walkDuration = THREE.MathUtils.clamp(walkDist * 0.48, 0.72, 2.0);
+
+    // Handle Castling Rook simultaneous roll
+    if (record.rookMove) {
+      const rookMesh = this.pieceMeshes.get(record.rookMove.piece.id);
+      if (rookMesh) {
+        const rw = squareToWorld(record.rookMove.to.row, record.rookMove.to.col);
+        const rEnd = new THREE.Vector3(rw.x, 0, rw.z);
+        const rStart = rookMesh.position.clone();
+        const rYaw = Math.atan2(-(rEnd.x - rStart.x), -(rEnd.z - rStart.z));
+        this.extraWalks.push({
+          mesh: rookMesh,
+          startPos: rStart,
+          endPos: rEnd,
+          travelYaw: rYaw,
+          elapsed: 0,
+          duration: walkDuration,
+        });
+      }
+    }
+
+    // Create glowing sword pierce beam only for Pawn melee pierce
+    let pierceBeam = null;
+    if (isCapture && pieceType === 'p') {
+      pierceBeam = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.032, 0.012, 1.55, 10),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96 })
+      );
+      core.rotation.x = Math.PI / 2;
+      const aura = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.088, 0.025, 1.65, 12),
+        new THREE.MeshBasicMaterial({
+          color: record.piece.color === 'w' ? 0x62d4ff : 0xff3b47,
+          transparent: true,
+          opacity: 0.68,
+          depthWrite: false,
+        })
+      );
+      aura.rotation.x = Math.PI / 2;
+      pierceBeam.add(core, aura);
+      pierceBeam.visible = false;
+      this.vfxGroup.add(pierceBeam);
+    }
+
+    // Create flying arrow & bow charge orb for Archer Bishop kill
+    let flyingArrow = null;
+    let chargeOrb = null;
+    if (isArcherKill) {
+      flyingArrow = createFlyingArrowMesh(record.piece.color);
+      flyingArrow.visible = false;
+      this.vfxGroup.add(flyingArrow);
+
+      chargeOrb = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.11, 1),
+        new THREE.MeshBasicMaterial({
+          color: record.piece.color === 'w' ? 0x52e5ff : 0xff5263,
+          transparent: true,
+          opacity: 0.85,
+          wireframe: true,
+        })
+      );
+      chargeOrb.visible = false;
+      this.vfxGroup.add(chargeOrb);
+    }
+
+    this.activeSequence = {
+      record,
+      engine,
+      pieceType,
+      isArcherKill,
+      attackerMesh,
+      victimMesh,
+      victimPos,
+      victimSlotPos,
+      pierceBeam,
+      flyingArrow,
+      chargeOrb,
+      arrowStartPos: startPos.clone().add(new THREE.Vector3(0, 0.68, 0)),
+      arrowEndPos: victimPos ? victimPos.clone().add(new THREE.Vector3(0, 0.56, 0)) : null,
+      arrowFlightDuration: THREE.MathUtils.clamp(totalDist * 0.095, 0.28, 0.55),
+      windRingTimer: 0,
+      startPos,
+      approachEndPos,
+      endPos,
+      dirVec,
+      sideVec,
+      travelYaw,
+      isCapture,
+      phase: isArcherKill ? 'archerDraw' : 'walk',
+      phaseElapsed: 0,
+      walkDuration,
+      footstepTimer: 0,
+      attackTriggered: false,
+      savedCamPos,
+      savedCamTarget,
+      onComplete,
+    };
+  }
+
+  _launchVictim(seq) {
+    if (!seq.victimMesh || !seq.victimSlotPos) return;
+    seq.victimMesh.userData.onBoard = false;
+    seq.victimMesh.userData.row = undefined;
+    seq.victimMesh.userData.col = undefined;
+    this.launchAnims.push({
+      mesh: seq.victimMesh,
+      startPos: seq.victimMesh.position.clone(),
+      targetPos: seq.victimSlotPos.clone(),
+      elapsed: 0,
+      duration: 0.72,
+      arcHeight: 2.35,
+      spinX: (Math.random() > 0.5 ? 1 : -1) * Math.PI * 3.5,
+      spinZ: (Math.random() > 0.5 ? 1 : -1) * Math.PI * 2.0,
+    });
+    seq.victimMesh = null;
+  }
+
+  _triggerPieceAttackVFX(seq) {
+    const { pieceType, victimPos, dirVec, record } = seq;
+    const color = record.piece.color;
+    let fx = null;
+
+    if (pieceType === 'p') {
+      chessAudio.playPierceKill();
+      fx = createPawnPierceVFX(this.vfxGroup, victimPos, dirVec, color);
+      this.shakeTime = 0.28;
+      this.shakeIntensity = 0.12;
+    } else if (pieceType === 'b') {
+      chessAudio.playPierceKill();
+      fx = createArrowImpactVFX(this.vfxGroup, victimPos, dirVec, color);
+      this.shakeTime = 0.24;
+      this.shakeIntensity = 0.10;
+    } else if (pieceType === 'n') {
+      chessAudio.playHoofSlam();
+      fx = createHoofTrampleVFX(this.vfxGroup, victimPos);
+      this.shakeTime = 0.34;
+      this.shakeIntensity = 0.15;
+    } else if (pieceType === 'r') {
+      chessAudio.playChariotBlast();
+      fx = createChariotBlastVFX(this.vfxGroup, victimPos);
+      this.shakeTime = 0.38;
+      this.shakeIntensity = 0.17;
+    } else if (pieceType === 'q') {
+      chessAudio.playArcaneBeam();
+      fx = createQueenArcaneVFX(this.vfxGroup, victimPos, color);
+      this.shakeTime = 0.30;
+      this.shakeIntensity = 0.11;
+    } else if (pieceType === 'k') {
+      chessAudio.playThunderSmite();
+      fx = createKingThunderVFX(this.vfxGroup, victimPos);
+      this.shakeTime = 0.38;
+      this.shakeIntensity = 0.16;
+    }
+
+    if (fx) this.vfxEffects.push(fx);
+  }
+
+  _applyWalkPose(mesh, walkPhase, strideAmt = 1.0) {
+    const rig = mesh.userData.rig;
+    if (!rig) return;
+    const s = Math.sin(walkPhase) * strideAmt;
+    const c = Math.cos(walkPhase) * strideAmt;
+
+    if (rig.type === 'p' || rig.type === 'b' || rig.type === 'k') {
+      if (rig.legL) rig.legL.rotation.x = s * 0.55;
+      if (rig.legR) rig.legR.rotation.x = -s * 0.55;
+      if (rig.rightArm) rig.rightArm.rotation.x = -s * 0.35;
+      if (rig.leftArm) rig.leftArm.rotation.x = s * 0.32;
+      if (rig.body) rig.body.position.y = Math.abs(c) * 0.045;
+    } else if (rig.type === 'q') {
+      if (rig.body) {
+        rig.body.position.y = Math.abs(c) * 0.03;
+        rig.body.rotation.z = s * 0.04;
+      }
+      if (rig.rightArm) rig.rightArm.rotation.x = -s * 0.18;
+    } else if (rig.type === 'n') {
+      // Realistic horse trot / gallop leg cycle
+      if (rig.legFL) rig.legFL.rotation.x = s * 0.55;
+      if (rig.legBR) rig.legBR.rotation.x = s * 0.55;
+      if (rig.legFR) rig.legFR.rotation.x = -s * 0.55;
+      if (rig.legBL) rig.legBL.rotation.x = -s * 0.55;
+      if (rig.horseBody) rig.horseBody.position.y = Math.abs(c) * 0.065;
+      if (rig.neckHead) rig.neckHead.rotation.x = c * 0.12;
+      if (rig.tail) rig.tail.rotation.z = s * 0.22;
+    } else if (rig.type === 'r') {
+      // Chariot wheels roll + two armored pushers march behind!
+      if (rig.wheelL) rig.wheelL.rotation.x -= 0.14 * strideAmt;
+      if (rig.wheelR) rig.wheelR.rotation.x -= 0.14 * strideAmt;
+      for (const pusher of [rig.pusherL, rig.pusherR]) {
+        if (pusher?.userData?.legs) {
+          pusher.userData.legs.legL.rotation.x = s * 0.52;
+          pusher.userData.legs.legR.rotation.x = -s * 0.52;
+        }
+      }
+    }
+  }
+
+  _resetPose(mesh) {
+    const rig = mesh.userData.rig;
+    if (!rig) return;
+    if (rig.body) {
+      rig.body.position.y = 0;
+      rig.body.rotation.set(0, 0, 0);
+    }
+    if (rig.horseBody) {
+      rig.horseBody.position.y = 0;
+      rig.horseBody.rotation.set(0, 0, 0);
+    }
+    if (rig.legL) rig.legL.rotation.set(0, 0, 0);
+    if (rig.legR) rig.legR.rotation.set(0, 0, 0);
+    if (rig.legFL) rig.legFL.rotation.set(0, 0, 0);
+    if (rig.legFR) rig.legFR.rotation.set(0, 0, 0);
+    if (rig.legBL) rig.legBL.rotation.set(0, 0, 0);
+    if (rig.legBR) rig.legBR.rotation.set(0, 0, 0);
+    if (rig.rightArm) rig.rightArm.rotation.set(0, 0, 0);
+    if (rig.leftArm) rig.leftArm.rotation.set(0, 0, 0);
+    if (rig.head) rig.head.rotation.set(0, 0, 0);
+    if (rig.chariot) rig.chariot.position.z = -0.07;
+    if (rig.pusherL?.userData?.legs) {
+      rig.pusherL.userData.legs.legL.rotation.set(0, 0, 0);
+      rig.pusherL.userData.legs.legR.rotation.set(0, 0, 0);
+    }
+    if (rig.pusherR?.userData?.legs) {
+      rig.pusherR.userData.legs.legL.rotation.set(0, 0, 0);
+      rig.pusherR.userData.legs.legR.rotation.set(0, 0, 0);
+    }
+  }
+
+  _updateActiveSequence(dt) {
+    const seq = this.activeSequence;
+    if (!seq) return;
+    seq.phaseElapsed += dt;
+
+    const { attackerMesh, victimMesh, dirVec, sideVec, pieceType } = seq;
+    const rig = attackerMesh.userData.rig;
+
+    // Follow camera tracks moving piece, or tracks the flying arrow during Bishop ranged kill!
+    let camAnchor = attackerMesh.position;
+    if (seq.phase === 'arrowFlight' && seq.flyingArrow) {
+      camAnchor = seq.flyingArrow.position;
+    } else if (seq.phase === 'arrowHit' && seq.victimPos) {
+      camAnchor = seq.victimPos;
+    }
+
+    const closeCombat = seq.phase === 'windup' || seq.phase === 'attack' || seq.phase === 'archerDraw' || seq.phase === 'arrowHit';
+    const followDist = closeCombat ? 3.0 : 3.7;
+    const followHeight = closeCombat ? 2.15 : 2.65;
+    const sideSign = camAnchor.x > 0 ? -1 : 1;
+    const desiredCamPos = camAnchor
+      .clone()
+      .addScaledVector(dirVec, -followDist * 0.72)
+      .addScaledVector(sideVec, sideSign * followDist * 0.68);
+    desiredCamPos.y = followHeight;
+
+    const lookFocus =
+      seq.isCapture && seq.victimPos && (seq.phase === 'windup' || seq.phase === 'attack')
+        ? attackerMesh.position.clone().lerp(seq.victimPos, 0.55)
+        : camAnchor.clone();
+    lookFocus.y = 0.58;
+
+    this.camera.position.lerp(desiredCamPos, Math.min(1, dt * 4.8));
+    this.controls.target.lerp(lookFocus, Math.min(1, dt * 6.5));
+
+    // ===== ARCHER (BISHOP) RANGED ARROW KILL PHASES =====
+    if (seq.phase === 'archerDraw') {
+      const p = Math.min(seq.phaseElapsed / 0.48, 1);
+      attackerMesh.rotation.y = lerpAngle(attackerMesh.rotation.y, seq.travelYaw, Math.min(1, dt * 14));
+      // Raise bow & draw bowstring back
+      if (rig?.leftArm) rig.leftArm.rotation.x = -p * 0.25;
+      if (rig?.rightArm) {
+        rig.rightArm.rotation.x = -p * 0.45;
+        rig.rightArm.position.z = p * 0.14;
+      }
+      if (seq.chargeOrb) {
+        seq.chargeOrb.visible = true;
+        const orbPos = attackerMesh.position.clone().addScaledVector(dirVec, 0.34);
+        orbPos.y = 0.68;
+        seq.chargeOrb.position.copy(orbPos);
+        seq.chargeOrb.rotation.y += dt * 8;
+        seq.chargeOrb.scale.setScalar(0.35 + p * 1.15);
+      }
+      if (p >= 1) {
+        if (seq.chargeOrb) {
+          this.vfxGroup.remove(seq.chargeOrb);
+          seq.chargeOrb = null;
+        }
+        if (rig?.nockedArrow) rig.nockedArrow.visible = false;
+        if (rig?.rightArm) rig.rightArm.position.z = 0;
+        if (seq.flyingArrow) {
+          seq.flyingArrow.visible = true;
+          seq.flyingArrow.position.copy(seq.arrowStartPos);
+          seq.flyingArrow.rotation.y = seq.travelYaw;
+        }
+        chessAudio.playBowShot();
+        seq.phaseElapsed = 0;
+        seq.phase = 'arrowFlight';
+      }
+    } else if (seq.phase === 'arrowFlight') {
+      const p = Math.min(seq.phaseElapsed / seq.arrowFlightDuration, 1);
+      if (seq.flyingArrow && seq.arrowEndPos) {
+        seq.flyingArrow.position.lerpVectors(seq.arrowStartPos, seq.arrowEndPos, p);
+        // Slight realistic ballistic arc
+        seq.flyingArrow.position.y += Math.sin(p * Math.PI) * 0.32;
+        seq.windRingTimer += dt;
+        if (seq.windRingTimer >= 0.095) {
+          seq.windRingTimer = 0;
+          const color = seq.record.piece.color === 'w' ? 0x52e5ff : 0xff5263;
+          this.vfxEffects.push(createSonicWindRingVFX(this.vfxGroup, seq.flyingArrow.position, seq.travelYaw, color));
+        }
+      }
+      if (p >= 1) {
+        this._triggerPieceAttackVFX(seq);
+        if (seq.victimMesh) {
+          seq.victimMesh.rotation.x = -0.42;
+          seq.victimMesh.position.copy(seq.victimPos).addScaledVector(dirVec, 0.14);
+        }
+        seq.phaseElapsed = 0;
+        seq.phase = 'arrowHit';
+      }
+    } else if (seq.phase === 'arrowHit') {
+      // Brief impale beat with arrow stuck through victim, then launch victim & march Archer in!
+      const p = Math.min(seq.phaseElapsed / 0.34, 1);
+      if (p >= 1) {
+        if (seq.flyingArrow) {
+          this.vfxGroup.remove(seq.flyingArrow);
+          seq.flyingArrow = null;
+        }
+        if (rig?.nockedArrow) rig.nockedArrow.visible = true;
+        this._launchVictim(seq);
+        seq.phaseElapsed = 0;
+        seq.phase = 'walk'; // Now Archer walks smoothly onto the cleared square!
+      }
+    } else if (seq.phase === 'walk') {
+      const p = Math.min(seq.phaseElapsed / seq.walkDuration, 1);
+      attackerMesh.rotation.y = lerpAngle(attackerMesh.rotation.y, seq.travelYaw, Math.min(1, dt * 11));
+      attackerMesh.position.lerpVectors(seq.startPos, seq.approachEndPos, p);
+
+      this._applyWalkPose(attackerMesh, seq.phaseElapsed * 10.5, 1.0);
+      seq.footstepTimer += dt;
+      if (seq.footstepTimer >= 0.27) {
+        seq.footstepTimer = 0;
+        chessAudio.playFootstep();
+      }
+
+      if (p >= 1) {
+        attackerMesh.position.copy(seq.approachEndPos);
+        this._resetPose(attackerMesh);
+        seq.phaseElapsed = 0;
+        seq.phase = seq.isCapture && !seq.isArcherKill ? 'windup' : 'finish';
+        if (!seq.isCapture) {
+          chessAudio.playMove();
+        }
+      }
+    } else if (seq.phase === 'windup') {
+      // Distinct per-piece windup before unleashing signature attack!
+      const dur = 0.30;
+      const p = Math.min(seq.phaseElapsed / dur, 1);
+      const ease = 1 - Math.pow(1 - p, 2);
+      attackerMesh.rotation.y = lerpAngle(attackerMesh.rotation.y, seq.travelYaw, Math.min(1, dt * 14));
+
+      if (pieceType === 'p') {
+        if (rig?.rightArm) { rig.rightArm.rotation.x = -ease * 1.75; rig.rightArm.rotation.z = ease * 0.48; }
+        if (rig?.body) rig.body.rotation.y = -ease * 0.45;
+      } else if (pieceType === 'n') {
+        // Warhorse rears high on its hind legs!
+        if (rig?.horseBody) rig.horseBody.rotation.x = ease * 0.48;
+        if (rig?.legFL) rig.legFL.rotation.x = -ease * 0.8;
+        if (rig?.legFR) rig.legFR.rotation.x = -ease * 0.8;
+      } else if (pieceType === 'r') {
+        // Chariot draws back slightly before explosive ram slam!
+        attackerMesh.position.copy(seq.approachEndPos).addScaledVector(dirVec, -ease * 0.22);
+      } else if (pieceType === 'q') {
+        // Queen raises Sovereign's Orb high to summon sky-beam!
+        if (rig?.rightArm) rig.rightArm.rotation.x = -ease * 2.1;
+      } else if (pieceType === 'k') {
+        // King raises ornate Royal Scepter overhead for Thunder-Smite!
+        if (rig?.rightArm) rig.rightArm.rotation.x = -ease * 2.2;
+        if (rig?.body) rig.body.rotation.x = ease * 0.14;
+      }
+
+      if (p >= 1) {
+        seq.phaseElapsed = 0;
+        seq.phase = 'attack';
+      }
+    } else if (seq.phase === 'attack') {
+      const dur = 0.58;
+      const p = Math.min(seq.phaseElapsed / dur, 1);
+      const lunge = p < 0.22 ? p / 0.22 : p < 0.78 ? 1.0 : 1.0 - (p - 0.78) / 0.22;
+
+      if (pieceType === 'p') {
+        attackerMesh.position.copy(seq.approachEndPos).addScaledVector(dirVec, lunge * 0.25);
+        if (rig?.rightArm) { rig.rightArm.rotation.x = -1.75 + lunge * 2.95; rig.rightArm.rotation.z = 0.48 * (1 - lunge); }
+        if (rig?.body) { rig.body.rotation.y = -0.45 + lunge * 0.72; rig.body.rotation.x = -lunge * 0.16; }
+        if (seq.pierceBeam && seq.victimPos) {
+          seq.pierceBeam.visible = p >= 0.08 && p <= 0.86;
+          const beamCenter = seq.victimPos.clone().addScaledVector(dirVec, 0.18 * lunge);
+          beamCenter.y = 0.52;
+          seq.pierceBeam.position.copy(beamCenter);
+          seq.pierceBeam.rotation.y = seq.travelYaw;
+          seq.pierceBeam.scale.set(1, 1, Math.max(0.05, Math.min(1, (p - 0.06) * 5.5)));
+        }
+      } else if (pieceType === 'n') {
+        // Warhorse slams front hooves down violently!
+        const slam = Math.min(1, p * 4.5);
+        if (rig?.horseBody) rig.horseBody.rotation.x = 0.48 * (1 - slam) - 0.12 * lunge;
+        if (rig?.legFL) rig.legFL.rotation.x = -0.8 * (1 - slam);
+        if (rig?.legFR) rig.legFR.rotation.x = -0.8 * (1 - slam);
+      } else if (pieceType === 'r') {
+        // Chariot slams full-force forward!
+        attackerMesh.position.copy(seq.approachEndPos).addScaledVector(dirVec, -0.22 + lunge * 0.58);
+        if (rig?.wheelL) rig.wheelL.rotation.x -= dt * 9;
+        if (rig?.wheelR) rig.wheelR.rotation.x -= dt * 9;
+      } else if (pieceType === 'q') {
+        if (rig?.rightArm) rig.rightArm.rotation.x = -2.1 + lunge * 0.5;
+      } else if (pieceType === 'k') {
+        if (rig?.rightArm) rig.rightArm.rotation.x = -2.2 + lunge * 2.8;
+        if (rig?.body) rig.body.rotation.x = 0.14 - lunge * 0.30;
+      }
+
+      // Victim recoils backward on impact
+      if (victimMesh && p >= 0.10) {
+        const hitAmt = Math.min(1, (p - 0.10) * 6);
+        victimMesh.rotation.x = -hitAmt * 0.45;
+        victimMesh.position.copy(seq.victimPos).addScaledVector(dirVec, hitAmt * 0.14);
+      }
+
+      if (!seq.attackTriggered && p >= 0.12) {
+        seq.attackTriggered = true;
+        this._triggerPieceAttackVFX(seq);
+      }
+
+      if (p >= 1) {
+        if (seq.pierceBeam) {
+          this.vfxGroup.remove(seq.pierceBeam);
+          seq.pierceBeam = null;
+        }
+        this._launchVictim(seq);
+        seq.phaseElapsed = 0;
+        seq.phase = 'finish';
+      }
+    } else if (seq.phase === 'finish') {
+      const p = Math.min(seq.phaseElapsed / 0.34, 1);
+      const ease = 1 - Math.pow(1 - p, 2);
+      attackerMesh.position.lerpVectors(attackerMesh.position, seq.endPos, ease);
+      attackerMesh.rotation.y = lerpAngle(attackerMesh.rotation.y, attackerMesh.userData.baseYaw, ease);
+      this._resetPose(attackerMesh);
+
+      if (p >= 1) {
+        attackerMesh.position.copy(seq.endPos);
+        attackerMesh.rotation.y = attackerMesh.userData.baseYaw;
+
+        this.cameraAnim = {
+          startPos: this.camera.position.clone(),
+          endPos: seq.savedCamPos,
+          startTarget: this.controls.target.clone(),
+          endTarget: seq.savedCamTarget,
+          elapsed: 0,
+          duration: 0.65,
+        };
+
+        const doneCb = seq.onComplete;
+        const eng = seq.engine;
+        this.activeSequence = null;
+        this.syncBoard(eng, false);
+        if (doneCb) doneCb();
+      }
+    }
+  }
+
+  /**
+   * Synchronizes all 3D medieval pieces with the current engine state.
+   */
+  syncBoard(engine, animate = false) {
+    const activeIds = new Set();
+
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const piece = engine.board[r][c];
+        if (!piece) continue;
+        activeIds.add(piece.id);
+
+        let mesh = this.pieceMeshes.get(piece.id);
+        const { x, z } = squareToWorld(r, c);
+
+        if (!mesh || mesh.userData.pieceType !== piece.type) {
+          if (mesh) this.piecesGroup.remove(mesh);
+          mesh = createChessPieceMesh(piece.type, piece.color, this.pieceMaterials);
+          mesh.userData.pieceId = piece.id;
+          mesh.position.set(x, 0, z);
+          this.piecesGroup.add(mesh);
+          this.pieceMeshes.set(piece.id, mesh);
+        }
+
+        mesh.userData.onBoard = true;
+        mesh.userData.row = r;
+        mesh.userData.col = c;
+        mesh.visible = true;
+        mesh.rotation.set(0, mesh.userData.baseYaw, 0);
+        this._resetPose(mesh);
+        if (!animate) {
+          mesh.position.set(x, 0, z);
+        }
+      }
+    }
+
+    const stageCaptured = (list, sideColor) => {
+      list.forEach((piece, idx) => {
+        activeIds.add(piece.id);
+        let mesh = this.pieceMeshes.get(piece.id);
+        if (!mesh) {
+          mesh = createChessPieceMesh(piece.type, piece.color, this.pieceMaterials);
+          mesh.userData.pieceId = piece.id;
+          this.piecesGroup.add(mesh);
+          this.pieceMeshes.set(piece.id, mesh);
+        }
+        mesh.userData.onBoard = false;
+        mesh.userData.row = undefined;
+        mesh.userData.col = undefined;
+
+        // Don't snap if currently mid-air flying off the board!
+        const isLaunching = this.launchAnims.some((a) => a.mesh === mesh);
+        if (!isLaunching) {
+          const slot = this._getCapturedSlotPos(sideColor, idx);
+          mesh.position.copy(slot);
+          mesh.rotation.set(0, mesh.userData.baseYaw, 0);
+          this._resetPose(mesh);
+        }
+      });
+    };
+
+    stageCaptured(engine.captured.w, 'w');
+    stageCaptured(engine.captured.b, 'b');
+
+    for (const [id, mesh] of this.pieceMeshes.entries()) {
+      if (!activeIds.has(id)) {
+        this.piecesGroup.remove(mesh);
+        this.pieceMeshes.delete(id);
+      }
+    }
+
+    this.setLastMove(engine.history.length > 0 ? engine.history[engine.history.length - 1] : null);
+
+    if (engine.isInCheck(engine.turn)) {
+      this.setCheckSquare(engine.findKing(engine.turn));
+    } else {
+      this.setCheckSquare(null);
+    }
+  }
+
+  setSelection(square, legalMoves = [], piece = null) {
+    this.selectedSquare = square;
+    this.selectedPiece = piece;
+    this.legalTargetSet.clear();
+    this._clearGhostMeshes();
+
+    while (this.indicatorsGroup.children.length > 0) {
+      const child = this.indicatorsGroup.children.pop();
+      child.geometry.dispose();
+      child.material.dispose();
+    }
+
+    if (!square) {
+      this.selectionHighlight.visible = false;
+      return;
+    }
+
+    const { x, z } = squareToWorld(square.row, square.col);
+    this.selectionHighlight.position.set(x, 0.009, z);
+    this.selectionHighlight.visible = true;
+
+    if (piece) {
+      this.ghostLegal = createGhostPieceMesh(piece.type, piece.color, this.pieceMaterials, true);
+      this.ghostLegal.visible = false;
+      this.ghostGroup.add(this.ghostLegal);
+
+      this.ghostIllegal = createGhostPieceMesh(piece.type, piece.color, this.pieceMaterials, false);
+      this.ghostIllegal.visible = false;
+      this.ghostGroup.add(this.ghostIllegal);
+    }
+
+    for (const move of legalMoves) {
+      const key = `${move.to.row},${move.to.col}`;
+      if (this.legalTargetSet.has(key)) continue;
+      this.legalTargetSet.add(key);
+
+      const pos = squareToWorld(move.to.row, move.to.col);
+      if (move.captured) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.35, 0.46, 32),
+          new THREE.MeshBasicMaterial({
+            color: 0xff4545,
+            transparent: true,
+            opacity: 0.9,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(pos.x, 0.01, pos.z);
+        this.indicatorsGroup.add(ring);
+      } else {
+        const dot = new THREE.Mesh(
+          new THREE.CircleGeometry(0.145, 24),
+          new THREE.MeshBasicMaterial({
+            color: 0x3eb4ff,
+            transparent: true,
+            opacity: 0.85,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        dot.rotation.x = -Math.PI / 2;
+        dot.position.set(pos.x, 0.01, pos.z);
+        this.indicatorsGroup.add(dot);
+      }
+    }
+
+    this._updateGhostPreview(this.hoveredSquare);
+  }
+
+  setLastMove(lastMove) {
+    while (this.lastMoveGroup.children.length > 0) {
+      const child = this.lastMoveGroup.children.pop();
+      child.geometry.dispose();
+      child.material.dispose();
+    }
+    if (!lastMove) return;
+
+    for (const sq of [lastMove.from, lastMove.to]) {
+      const { x, z } = squareToWorld(sq.row, sq.col);
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.95, 0.95),
+        new THREE.MeshBasicMaterial({
+          color: 0xd9a13b,
+          transparent: true,
+          opacity: 0.22,
+          depthWrite: false,
+        })
+      );
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.set(x, 0.004, z);
+      this.lastMoveGroup.add(plane);
+    }
+  }
+
+  setCheckSquare(sq) {
+    this.checkSquare = sq;
+    if (!sq) {
+      this.checkHighlight.visible = false;
+      return;
+    }
+    const { x, z } = squareToWorld(sq.row, sq.col);
+    this.checkHighlight.position.set(x, 0.011, z);
+    this.checkHighlight.visible = true;
+  }
+
+  setCameraPreset(preset) {
+    const presets = {
+      white: { pos: new THREE.Vector3(0, 9.2, 9.6), target: new THREE.Vector3(0, -0.15, 0) },
+      black: { pos: new THREE.Vector3(0, 9.2, -9.6), target: new THREE.Vector3(0, -0.15, 0) },
+      top: { pos: new THREE.Vector3(0, 13.8, 0.8), target: new THREE.Vector3(0, 0, 0) },
+      showcase: { pos: new THREE.Vector3(7.2, 5.4, 7.6), target: new THREE.Vector3(0, -0.25, 0) },
+    };
+    const dest = presets[preset];
+    if (!dest) return;
+    this.cameraAnim = {
+      startPos: this.camera.position.clone(),
+      endPos: dest.pos,
+      startTarget: this.controls.target.clone(),
+      endTarget: dest.target,
+      elapsed: 0,
+      duration: 0.65,
+    };
+  }
+
+  _updateIdleAnimations(t) {
+    const activeAttacker = this.activeSequence?.attackerMesh;
+    const activeVictim = this.activeSequence?.victimMesh;
+
+    this.pieceMeshes.forEach((mesh) => {
+      if (!mesh.userData.onBoard || !mesh.userData.rig) return;
+      if (mesh === activeAttacker || mesh === activeVictim) return;
+      if (this.extraWalks.some((w) => w.mesh === mesh)) return;
+
+      const rig = mesh.userData.rig;
+      const phase = mesh.userData.idlePhase || 0;
+      const period = mesh.userData.idlePeriod || 6.0;
+      const cycle = ((t + phase * 1.3) % period) / period;
+      const pulse = cycle < 0.28 ? Math.sin((cycle / 0.28) * Math.PI) : 0;
+      const breath = Math.sin(t * 2.1 + phase);
+
+      if (rig.type === 'p' || rig.type === 'b') {
+        rig.body.position.y = breath * 0.005;
+        rig.head.rotation.y = Math.sin(t * 0.9 + phase) * 0.12 + pulse * 0.22;
+        rig.rightArm.rotation.x = -pulse * 0.42;
+        rig.rightArm.rotation.z = pulse * 0.14;
+        rig.leftArm.rotation.x = -pulse * 0.12;
+        if (rig.cape) rig.cape.rotation.x = 0.12 + Math.sin(t * 1.8 + phase) * 0.04;
+      } else if (rig.type === 'n') {
+        rig.neckHead.rotation.x = Math.sin(t * 1.6 + phase) * 0.06 + pulse * 0.18;
+        rig.neckHead.rotation.z = Math.sin(t * 1.1 + phase) * 0.05 + pulse * 0.12 * Math.sin(t * 7.0);
+        rig.tail.rotation.z = Math.sin(t * 3.1 + phase) * 0.18;
+        rig.legFR.rotation.x = -pulse * 0.38 * Math.abs(Math.sin(t * 5.0));
+      } else if (rig.type === 'r') {
+        const heave = pulse * 0.018;
+        rig.chariot.position.z = -0.07 - heave;
+        rig.wheelL.rotation.x = -heave * 4.5;
+        rig.wheelR.rotation.x = -heave * 4.5;
+        rig.pusherL.rotation.x = pulse * 0.08;
+        rig.pusherR.rotation.x = pulse * 0.08;
+      } else if (rig.type === 'q') {
+        rig.body.position.y = breath * 0.005;
+        rig.head.rotation.y = Math.sin(t * 0.7 + phase) * 0.14;
+        rig.rightArm.rotation.x = -pulse * 0.22;
+      } else if (rig.type === 'k') {
+        rig.body.position.y = breath * 0.007;
+        rig.head.rotation.y = Math.sin(t * 0.65 + phase) * 0.12;
+        rig.head.rotation.x = pulse * 0.07;
+        rig.rightArm.rotation.x = -pulse * 0.34;
+      }
+    });
+  }
+
+  _updateVfx(dt) {
+    for (let i = this.vfxEffects.length - 1; i >= 0; i--) {
+      const fx = this.vfxEffects[i];
+      fx.elapsed += dt;
+      const p = Math.min(fx.elapsed / fx.duration, 1);
+
+      if (fx.update) {
+        fx.update(dt, p);
+      }
+
+      if (p >= 1) {
+        this.vfxGroup.remove(fx.group);
+        fx.group.traverse((c) => {
+          if (c.isMesh) {
+            c.geometry.dispose();
+            c.material.dispose();
+          }
+        });
+        this.vfxEffects.splice(i, 1);
+      }
+    }
+  }
+
+  _startLoop() {
+    const tick = () => {
+      requestAnimationFrame(tick);
+      const dt = Math.min(this.clock.getDelta(), 0.05);
+      const t = this.clock.elapsedTime;
+
+      // Start screen slow atmospheric camera orbit
+      if (this.menuOrbitActive) {
+        const ang = t * 0.16;
+        this.camera.position.set(Math.sin(ang) * 10.6, 6.4, Math.cos(ang) * 10.6);
+        this.controls.target.set(0, -0.1, 0);
+      }
+
+      // Active cinematic walk / sword-pierce kill sequence
+      if (this.activeSequence) {
+        this._updateActiveSequence(dt);
+      }
+
+      // Castling rook simultaneous roll
+      for (let i = this.extraWalks.length - 1; i >= 0; i--) {
+        const w = this.extraWalks[i];
+        w.elapsed += dt;
+        const p = Math.min(w.elapsed / w.duration, 1);
+        w.mesh.position.lerpVectors(w.startPos, w.endPos, p);
+        w.mesh.rotation.y = lerpAngle(w.mesh.rotation.y, w.travelYaw, Math.min(1, dt * 10));
+        this._applyWalkPose(w.mesh, w.elapsed * 10, 1.0);
+        if (p >= 1) {
+          w.mesh.position.copy(w.endPos);
+          w.mesh.rotation.y = w.mesh.userData.baseYaw;
+          this._resetPose(w.mesh);
+          this.extraWalks.splice(i, 1);
+        }
+      }
+
+      // Defeated victims tumbling & flying off the board!
+      for (let i = this.launchAnims.length - 1; i >= 0; i--) {
+        const a = this.launchAnims[i];
+        a.elapsed += dt;
+        const raw = Math.min(a.elapsed / a.duration, 1);
+        const ease = 1 - Math.pow(1 - raw, 2.2);
+        a.mesh.position.lerpVectors(a.startPos, a.targetPos, ease);
+        a.mesh.position.y += Math.sin(raw * Math.PI) * a.arcHeight;
+        a.mesh.rotation.x = raw < 0.88 ? a.spinX * raw : 0;
+        a.mesh.rotation.z = raw < 0.88 ? a.spinZ * raw : 0;
+        if (raw >= 1) {
+          a.mesh.position.copy(a.targetPos);
+          a.mesh.rotation.set(0, a.mesh.userData.baseYaw, 0);
+          this.launchAnims.splice(i, 1);
+        }
+      }
+
+      this._updateIdleAnimations(t);
+      this._updateVfx(dt);
+
+      if (this.cameraAnim && !this.activeSequence && !this.menuOrbitActive) {
+        const c = this.cameraAnim;
+        c.elapsed += dt;
+        const raw = Math.min(c.elapsed / c.duration, 1);
+        const ease = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+        this.camera.position.lerpVectors(c.startPos, c.endPos, ease);
+        this.controls.target.lerpVectors(c.startTarget, c.endTarget, ease);
+        if (raw >= 1) this.cameraAnim = null;
+      }
+
+      if (this.checkHighlight.visible) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 6.5);
+        this.checkFillMat.opacity = 0.32 + pulse * 0.36;
+        this.checkBorderMat.opacity = 0.72 + pulse * 0.28;
+      }
+
+      if (this.ghostLegal && this.ghostLegal.visible) {
+        this.ghostLegal.position.y = 0.02 + Math.sin(t * 4.5) * 0.02;
+      }
+
+      this.controls.update();
+
+      if (this.shakeTime > 0) {
+        this.shakeTime = Math.max(0, this.shakeTime - dt);
+        const s = (this.shakeTime / 0.28) * this.shakeIntensity;
+        this.camera.position.x += (Math.random() - 0.5) * s;
+        this.camera.position.y += (Math.random() - 0.5) * s;
+      }
+
+      this.renderer.render(this.scene, this.camera);
+    };
+    tick();
+  }
+}
