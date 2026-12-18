@@ -2,6 +2,7 @@ import { ChessEngine } from './chess/engine.js';
 import { getBestMove } from './chess/ai.js';
 import { ChessScene } from './scene/ChessScene.js';
 import { chessAudio } from './audio/sound.js';
+import { OnlineClient } from './net/online.js';
 
 const UNICODE_PIECES = {
   k: '♚',
@@ -24,10 +25,11 @@ let legalMovesForSelected = [];
 let pendingPromotionMoves = null;
 let lastRenderedTurnNum = 1;
 
-// Online BroadcastChannel state
-let onlineChannel = null;
-let onlineSide = 'w'; // 'w' for host, 'b' for guest
+// Online WebSocket state
+let onlineSide = 'w';
 let onlineRoomCode = null;
+let opponentOnline = false;
+let pendingRemoteMoves = [];
 
 // DOM elements
 const container = document.getElementById('canvas-container');
@@ -36,9 +38,11 @@ const gameHuds = document.querySelectorAll('.game-hud');
 const modeSubtitle = document.getElementById('mode-subtitle');
 
 const onlineModal = document.getElementById('online-modal');
+const onlineErrorEl = document.getElementById('online-error');
 const btnCreateRoom = document.getElementById('btn-create-room');
 const createdRoomBox = document.getElementById('created-room-box');
 const roomCodeDisplay = document.getElementById('room-code-display');
+const btnCopyInvite = document.getElementById('btn-copy-invite');
 const roomWaitText = document.getElementById('room-wait-text');
 const inputRoomCode = document.getElementById('input-room-code');
 const btnJoinRoom = document.getElementById('btn-join-room');
@@ -69,19 +73,48 @@ const btnGameoverRestart = document.getElementById('btn-gameover-restart');
 
 const scene = new ChessScene(container, handleSquareClick);
 
+function showOnlineError(msg) {
+  if (!msg) {
+    onlineErrorEl.classList.add('hidden');
+    onlineErrorEl.textContent = '';
+  } else {
+    onlineErrorEl.textContent = msg;
+    onlineErrorEl.classList.remove('hidden');
+  }
+}
+
+const onlineClient = new OnlineClient({
+  onMessage: (msg) => handleOnlineMessage(msg),
+  onClose: () => {
+    if (gameMode === 'online') {
+      opponentOnline = false;
+      modeSubtitle.textContent = `联机已断开 · 房间 ${onlineRoomCode || ''}`;
+      statusText.textContent = '与联机服务器断开连接';
+    }
+  },
+});
+
 function showGameHUD(visible) {
   gameHuds.forEach((el) => el.classList.toggle('hidden', !visible));
 }
 
-function closeOnlineChannel() {
-  if (onlineChannel) {
-    onlineChannel.close();
-    onlineChannel = null;
+function replayMovesOnEngine(moves = []) {
+  engine.reset();
+  for (const m of moves) {
+    const legal = engine.getLegalMovesForSquare(m.from.row, m.from.col);
+    const match = legal.find(
+      (cand) =>
+        cand.to.row === m.to.row &&
+        cand.to.col === m.to.col &&
+        (cand.promotion || null) === (m.promotion || null)
+    );
+    if (match) engine.makeMove(match);
   }
-  onlineRoomCode = null;
+  scene.syncBoard(engine, false);
+  updateUI();
 }
 
-function enterGame(mode, side = 'w') {
+function enterGame(mode, side = 'w', initialMoves = null) {
   gameMode = mode;
   onlineSide = side;
   startMenu.classList.add('hidden');
@@ -96,11 +129,16 @@ function enterGame(mode, side = 'w') {
   } else if (mode === 'pvp') {
     modeSubtitle.textContent = '中世纪黑白军团 · 本地双人';
   } else {
-    modeSubtitle.textContent = `联机房间 ${onlineRoomCode} · 我方执${onlineSide === 'w' ? '白' : '黑'}`;
+    modeSubtitle.textContent = `跨设备联机 · 房间 ${onlineRoomCode} · 我方执${onlineSide === 'w' ? '白' : '黑'}`;
   }
 
   scene.setMenuMode(false);
   resetGame();
+
+  if (initialMoves && initialMoves.length > 0) {
+    replayMovesOnEngine(initialMoves);
+  }
+
   if (mode === 'online' && onlineSide === 'b') {
     scene.setCameraPreset('black');
     document.querySelectorAll('[data-cam]').forEach((b) => {
@@ -115,7 +153,12 @@ function enterGame(mode, side = 'w') {
 }
 
 function returnToStartMenu() {
-  closeOnlineChannel();
+  onlineClient.leaveRoom();
+  onlineClient.disconnect();
+  onlineRoomCode = null;
+  opponentOnline = false;
+  pendingRemoteMoves = [];
+
   aiThinking = false;
   isAnimatingMove = false;
   pendingPromotionMoves = null;
@@ -128,6 +171,11 @@ function returnToStartMenu() {
   engine.reset();
   scene.syncBoard(engine, false);
   scene.setMenuMode(true);
+
+  // Clean ?room= from URL when returning to menu
+  if (window.location.search.includes('room=')) {
+    window.history.replaceState({}, '', window.location.pathname);
+  }
 }
 
 function clearSelection() {
@@ -173,25 +221,33 @@ function handleSquareClick(row, col) {
   }
 }
 
+function drainPendingRemoteMoves() {
+  if (isAnimatingMove || pendingRemoteMoves.length === 0) return;
+  const next = pendingRemoteMoves.shift();
+  const legal = engine.getLegalMovesForSquare(next.from.row, next.from.col);
+  const match = legal.find(
+    (m) =>
+      m.to.row === next.to.row &&
+      m.to.col === next.to.col &&
+      (m.promotion || null) === (next.promotion || null)
+  );
+  if (match) {
+    executeMove(match, false);
+  }
+}
+
 function executeMove(move, broadcast = true) {
   clearSelection();
   isAnimatingMove = true;
 
   const record = engine.makeMove(move);
 
-  // Sync move to online opponent if applicable
-  if (broadcast && gameMode === 'online' && onlineChannel) {
-    onlineChannel.postMessage({
-      type: 'move',
-      from: move.from,
-      to: move.to,
-      promotion: move.promotion || null,
-    });
+  if (broadcast && gameMode === 'online') {
+    onlineClient.sendMove(move);
   }
 
   updateUI();
 
-  // Play cinematic walk + sword-pierce kill + dynamic follow-camera sequence!
   scene.playMoveSequence(record, engine, () => {
     isAnimatingMove = false;
     const status = engine.getGameStatus();
@@ -205,6 +261,11 @@ function executeMove(move, broadcast = true) {
 
     if (status.over) {
       showGameOver(status);
+      return;
+    }
+
+    if (gameMode === 'online' && pendingRemoteMoves.length > 0) {
+      drainPendingRemoteMoves();
       return;
     }
 
@@ -236,10 +297,23 @@ function scheduleAIMove() {
 function updateUI() {
   const status = engine.getGameStatus();
   turnDot.className = `turn-dot ${engine.turn === 'w' ? 'white' : 'black'}`;
-  statusText.textContent = status.message;
+
+  if (gameMode === 'online' && !status.over) {
+    if (!opponentOnline) {
+      statusText.textContent = '等待对手重新连入...';
+    } else if (status.inCheck) {
+      statusText.textContent = status.message;
+    } else {
+      statusText.textContent =
+        engine.turn === onlineSide ? '轮到我方走棋' : '等待对手落子...';
+    }
+  } else {
+    statusText.textContent = status.message;
+  }
+
   statusPill.classList.toggle('in-check', !!status.inCheck);
 
-  // Delta Force Style Tactical Turn Counter (bottom-right)
+  // Delta Force Style Tactical Turn Counter
   const turnNum = engine.fullmoveNumber;
   const plyNum = engine.history.length;
   deltaTurnNumEl.textContent = String(turnNum).padStart(2, '0');
@@ -289,6 +363,7 @@ function resetGame() {
   aiThinking = false;
   isAnimatingMove = false;
   pendingPromotionMoves = null;
+  pendingRemoteMoves = [];
   lastRenderedTurnNum = 1;
   promoModal.classList.add('hidden');
   gameoverModal.classList.add('hidden');
@@ -298,68 +373,135 @@ function resetGame() {
   updateUI();
 }
 
-// ================= ONLINE ROOM SYNC (BroadcastChannel) =================
-function setupOnlineChannel(code, side) {
-  closeOnlineChannel();
-  onlineRoomCode = code;
-  onlineSide = side;
-  onlineChannel = new BroadcastChannel(`medieval-chess-room-${code}`);
+// ================= WEBSOCKET ONLINE MESSAGE HANDLER =================
+function handleOnlineMessage(msg) {
+  if (msg.type === 'error') {
+    showOnlineError(msg.message);
+    return;
+  }
 
-  onlineChannel.onmessage = (ev) => {
-    const msg = ev.data;
-    if (!msg) return;
-    if (msg.type === 'join' && side === 'w') {
-      onlineChannel.postMessage({ type: 'start' });
-      enterGame('online', 'w');
-    } else if (msg.type === 'start' && side === 'b') {
-      enterGame('online', 'b');
-    } else if (msg.type === 'move') {
-      const legal = engine.getLegalMovesForSquare(msg.from.row, msg.from.col);
-      const match = legal.find(
-        (m) =>
-          m.to.row === msg.to.row &&
-          m.to.col === msg.to.col &&
-          (m.promotion || null) === (msg.promotion || null)
-      );
-      if (match) executeMove(match, false);
-    } else if (msg.type === 'restart') {
+  if (msg.type === 'room_created') {
+    showOnlineError('');
+    onlineRoomCode = msg.code;
+    onlineSide = 'w';
+    roomCodeDisplay.textContent = msg.code;
+    roomWaitText.textContent = '已连接服务器，等待黑方好友加入...';
+    createdRoomBox.classList.remove('hidden');
+    return;
+  }
+
+  if (msg.type === 'room_joined') {
+    showOnlineError('');
+    onlineRoomCode = msg.code;
+    onlineSide = msg.side;
+    if (msg.bothReady) {
+      opponentOnline = true;
+    }
+    return;
+  }
+
+  if (msg.type === 'game_start') {
+    showOnlineError('');
+    onlineRoomCode = msg.code;
+    onlineSide = msg.side;
+    opponentOnline = true;
+    if (gameMode !== 'online' || !startMenu.classList.contains('hidden') || !onlineModal.classList.contains('hidden')) {
+      enterGame('online', msg.side, msg.moves || []);
+    } else {
+      modeSubtitle.textContent = `跨设备联机 · 房间 ${onlineRoomCode} · 我方执${onlineSide === 'w' ? '白' : '黑'}`;
+      updateUI();
+    }
+    return;
+  }
+
+  if (msg.type === 'move') {
+    if (gameMode !== 'online') return;
+    if (isAnimatingMove) {
+      pendingRemoteMoves.push(msg);
+      return;
+    }
+    const legal = engine.getLegalMovesForSquare(msg.from.row, msg.from.col);
+    const match = legal.find(
+      (m) =>
+        m.to.row === msg.to.row &&
+        m.to.col === msg.to.col &&
+        (m.promotion || null) === (msg.promotion || null)
+    );
+    if (match) executeMove(match, false);
+    return;
+  }
+
+  if (msg.type === 'restart') {
+    if (gameMode === 'online') {
       resetGame();
     }
-  };
+    return;
+  }
+
+  if (msg.type === 'opponent_disconnected') {
+    opponentOnline = false;
+    if (gameMode === 'online') {
+      updateUI();
+    }
+  }
 }
 
 // Start Menu Button Handlers
 document.getElementById('menu-pve').addEventListener('click', () => enterGame('pve'));
 document.getElementById('menu-pvp').addEventListener('click', () => enterGame('pvp'));
 document.getElementById('menu-online').addEventListener('click', () => {
+  showOnlineError('');
   createdRoomBox.classList.add('hidden');
   inputRoomCode.value = '';
   onlineModal.classList.remove('hidden');
 });
 
-btnCreateRoom.addEventListener('click', () => {
-  const code = String(Math.floor(1000 + Math.random() * 9000));
-  roomCodeDisplay.textContent = code;
-  roomWaitText.textContent = '等待黑方在另一标签页输入此房间号加入...';
-  createdRoomBox.classList.remove('hidden');
-  setupOnlineChannel(code, 'w');
+btnCreateRoom.addEventListener('click', async () => {
+  showOnlineError('');
+  btnCreateRoom.disabled = true;
+  try {
+    await onlineClient.createRoom();
+  } catch (err) {
+    showOnlineError(err.message || '创建房间失败');
+  } finally {
+    btnCreateRoom.disabled = false;
+  }
 });
 
-btnJoinRoom.addEventListener('click', () => {
+btnCopyInvite.addEventListener('click', async () => {
+  if (!onlineRoomCode) return;
+  const inviteUrl = `${window.location.origin}/?room=${onlineRoomCode}`;
+  try {
+    await navigator.clipboard.writeText(inviteUrl);
+    btnCopyInvite.textContent = '✓ 已复制邀请链接！';
+    setTimeout(() => {
+      btnCopyInvite.textContent = '📋 复制邀请链接';
+    }, 2000);
+  } catch {
+    window.prompt('复制以下链接发送给好友：', inviteUrl);
+  }
+});
+
+btnJoinRoom.addEventListener('click', async () => {
   const code = inputRoomCode.value.trim().toUpperCase();
-  if (!code) return;
-  setupOnlineChannel(code, 'b');
-  onlineChannel.postMessage({ type: 'join' });
-  // Also allow entering immediately if host is ready
-  setTimeout(() => {
-    if (gameMode !== 'online' && !onlineModal.classList.contains('hidden')) {
-      enterGame('online', 'b');
-    }
-  }, 500);
+  if (!code) {
+    showOnlineError('请输入好友的房间号');
+    return;
+  }
+  showOnlineError('');
+  btnJoinRoom.disabled = true;
+  try {
+    await onlineClient.joinRoom(code);
+  } catch (err) {
+    showOnlineError(err.message || '加入房间失败');
+  } finally {
+    btnJoinRoom.disabled = false;
+  }
 });
 
 btnOnlineCancel.addEventListener('click', () => {
-  closeOnlineChannel();
+  onlineClient.leaveRoom();
+  onlineClient.disconnect();
   onlineModal.classList.add('hidden');
 });
 
@@ -411,8 +553,8 @@ btnUndo.addEventListener('click', () => {
 
 const handleRestart = () => {
   if (isAnimatingMove) return;
-  if (gameMode === 'online' && onlineChannel) {
-    onlineChannel.postMessage({ type: 'restart' });
+  if (gameMode === 'online') {
+    onlineClient.sendRestart();
   }
   resetGame();
 };
@@ -421,7 +563,20 @@ btnRestart.addEventListener('click', handleRestart);
 btnGameoverRestart.addEventListener('click', handleRestart);
 btnGameoverReview.addEventListener('click', () => gameoverModal.classList.add('hidden'));
 
-// Initial setup — show 3-option start menu over the live orbiting 3D chessboard
+// Initial setup
 scene.syncBoard(engine, false);
 scene.setMenuMode(true);
 updateUI();
+
+// Auto-join if opened via invite link (e.g. https://playchess.makeagent.cn/?room=4829)
+const urlRoom = new URLSearchParams(window.location.search).get('room');
+if (urlRoom) {
+  const cleanCode = urlRoom.trim().toUpperCase();
+  if (cleanCode) {
+    inputRoomCode.value = cleanCode;
+    onlineModal.classList.remove('hidden');
+    onlineClient.joinRoom(cleanCode).catch((err) => {
+      showOnlineError(err.message || '自动加入房间失败');
+    });
+  }
+}

@@ -47,22 +47,25 @@
       </div>
     </div>
 
-    <!-- Online Lobby Modal -->
+    <!-- Online Lobby Modal (Cross-Device WebSocket Multiplayer) -->
     <div id="online-modal" class="modal-backdrop hidden">
       <div class="modal-card online-card">
-        <h3>联机对战大厅</h3>
-        <p>在同一浏览器打开两个标签页，或通过房间号实时同步联机对弈</p>
+        <h3>跨设备联机对战大厅</h3>
+        <p>支持不同手机、电脑通过房间号或邀请链接实时联机对弈</p>
+
+        <div id="online-error" class="online-error hidden"></div>
 
         <div class="online-block">
           <button id="btn-create-room" class="hud-btn accent full-w">创建房间（我方执白）</button>
           <div id="created-room-box" class="room-code-box hidden">
-            <span>房间号：</span>
+            <span>房间号（发给好友）：</span>
             <strong id="room-code-display">----</strong>
-            <span class="room-wait" id="room-wait-text">等待黑方加入...</span>
+            <button id="btn-copy-invite" class="hud-btn" style="margin-top:4px;">📋 复制邀请链接</button>
+            <span class="room-wait" id="room-wait-text">等待黑方好友加入...</span>
           </div>
         </div>
 
-        <div class="online-divider">或加入已有房间</div>
+        <div class="online-divider">或加入好友房间</div>
 
         <div class="online-join-row">
           <input id="input-room-code" class="hud-input" type="text" placeholder="输入房间号 (如 4829)" maxlength="8" />
