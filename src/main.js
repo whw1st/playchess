@@ -157,6 +157,7 @@ const matBlackEl = document.getElementById('mat-black');
 const moveListEl = document.getElementById('move-list');
 
 // Mobile dock & drawer elements
+const mobMenuBtn = document.getElementById('mob-menu');
 const mobCamBtn = document.getElementById('mob-cam');
 const mobCinematicBtn = document.getElementById('mob-cinematic');
 const mobHistoryBtn = document.getElementById('mob-history');
@@ -305,12 +306,18 @@ function updateClockUI() {
 
 function startClock() {
   stopClock();
+  let lastTickMs = Date.now();
   clockTimer = setInterval(() => {
-    if (!inActiveMatch || matchForceOver) return;
+    const now = Date.now();
+    const dtSec = Math.min((now - lastTickMs) / 1000, 1.5);
+    lastTickMs = now;
+
+    // Pause clock cleanly during piece/kill animations, tab hidden, or online disconnect
+    if (!inActiveMatch || matchForceOver || isAnimatingMove || document.hidden) return;
     if (engine.getGameStatus().over) return;
     if (gameMode === 'online' && !opponentOnline && onlineSide !== 's') return;
 
-    clockSec[engine.turn] = Math.max(0, clockSec[engine.turn] - 1);
+    clockSec[engine.turn] = Math.max(0, clockSec[engine.turn] - dtSec);
     updateClockUI();
 
     if (clockSec[engine.turn] <= 0) {
@@ -321,7 +328,7 @@ function startClock() {
         message: engine.turn === 'w' ? '白方超时，黑方获胜！' : '黑方超时，白方获胜！',
       });
     }
-  }, 1000);
+  }, 250);
 }
 
 function stopClock() {
@@ -1066,7 +1073,14 @@ bindCustomSelect(qualitySelect, (val) => {
   scene.setQuality(val);
 });
 
-btnMenu.addEventListener('click', returnToStartMenu);
+const handleReturnMenu = () => {
+  if (engine.history.length > 0 && !matchForceOver && !engine.getGameStatus().over) {
+    if (!window.confirm('当前对局正在进行中，确定要返回主菜单吗？')) return;
+  }
+  returnToStartMenu();
+};
+btnMenu.addEventListener('click', handleReturnMenu);
+if (mobMenuBtn) mobMenuBtn.addEventListener('click', handleReturnMenu);
 
 btnAmbience.addEventListener('click', () => {
   const next = !chessAudio.ambienceEnabled;

@@ -1502,10 +1502,15 @@ export class ChessScene {
   }
 
   setCameraPreset(preset) {
+    const isNarrow = (this.container.clientWidth || window.innerWidth) <= 820;
+    const distZ = isNarrow ? 11.8 : 9.6;
+    const distY = isNarrow ? 11.4 : 9.2;
+    const targetY = isNarrow ? -0.45 : -0.15;
+
     const presets = {
-      white: { pos: new THREE.Vector3(0, 9.2, 9.6), target: new THREE.Vector3(0, -0.15, 0) },
-      black: { pos: new THREE.Vector3(0, 9.2, -9.6), target: new THREE.Vector3(0, -0.15, 0) },
-      top: { pos: new THREE.Vector3(0, 13.8, 0.8), target: new THREE.Vector3(0, 0, 0) },
+      white: { pos: new THREE.Vector3(0, distY, distZ), target: new THREE.Vector3(0, targetY, 0) },
+      black: { pos: new THREE.Vector3(0, distY, -distZ), target: new THREE.Vector3(0, targetY, 0) },
+      top: { pos: new THREE.Vector3(0, isNarrow ? 15.8 : 13.8, 0.8), target: new THREE.Vector3(0, targetY * 0.5, 0) },
       showcase: { pos: new THREE.Vector3(7.2, 5.4, 7.6), target: new THREE.Vector3(0, -0.25, 0) },
     };
     const dest = presets[preset];
@@ -1516,7 +1521,8 @@ export class ChessScene {
       startTarget: this.controls.target.clone(),
       endTarget: dest.target,
       elapsed: 0,
-      duration: 0.65,
+      duration: 0.48,
+      orbitalArc: true, // Orbit around board instead of cutting straight through the center!
     };
   }
 
@@ -1721,7 +1727,20 @@ export class ChessScene {
         c.elapsed += rawDt;
         const raw = Math.min(c.elapsed / c.duration, 1);
         const ease = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
-        this.camera.position.lerpVectors(c.startPos, c.endPos, ease);
+
+        if (c.orbitalArc) {
+          // Interpolate in cylindrical/polar coordinates so camera orbits around the board without zooming through it!
+          const startAngle = Math.atan2(c.startPos.x, c.startPos.z);
+          const endAngle = Math.atan2(c.endPos.x, c.endPos.z);
+          const startR = Math.hypot(c.startPos.x, c.startPos.z);
+          const endR = Math.hypot(c.endPos.x, c.endPos.z);
+          const ang = lerpAngle(startAngle, endAngle, ease);
+          const rad = THREE.MathUtils.lerp(startR, endR, ease);
+          const y = THREE.MathUtils.lerp(c.startPos.y, c.endPos.y, ease);
+          this.camera.position.set(Math.sin(ang) * rad, y, Math.cos(ang) * rad);
+        } else {
+          this.camera.position.lerpVectors(c.startPos, c.endPos, ease);
+        }
         this.controls.target.lerpVectors(c.startTarget, c.endTarget, ease);
         if (raw >= 1) this.cameraAnim = null;
       }
