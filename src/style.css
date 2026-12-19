@@ -805,6 +805,60 @@ body {
   opacity: 0.3;
 }
 
+.clock-info-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 2px;
+}
+
+.clock-info-btn:hover {
+  color: var(--accent-gold);
+}
+
+.selection-readout {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(16, 18, 22, 0.84);
+  border: 1px solid rgba(255, 213, 100, 0.42);
+  color: #f7ebd2;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  backdrop-filter: blur(8px);
+}
+
+.wait-spinner-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.mini-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(44, 240, 184, 0.25);
+  border-top-color: var(--delta-cyan);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.move-latest {
+  background: rgba(212, 169, 87, 0.28);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-weight: 700;
+  color: #ffe49c !important;
+}
+
 .draw-offer-bar {
   position: fixed;
   top: 96px;

@@ -28,18 +28,20 @@ function lerpAngle(a, b, t) {
 }
 
 export class ChessScene {
-  constructor(container, onSquareClick) {
+  constructor(container, onSquareClick, onSquareHover = null) {
     this.container = container;
     this.onSquareClick = onSquareClick;
+    this.onSquareHover = onSquareHover;
 
     this.pieceMeshes = new Map();
-    this.activeSequence = null; // cinematic walk + sword-pierce kill sequence
+    this.activeSequence = null; // cinematic walk + attack sequence
     this.extraWalks = []; // castling rook walk
     this.launchAnims = []; // defeated piece tumbling off the board
     this.vfxEffects = [];
     this.cameraAnim = null;
     this.menuOrbitActive = true;
-    this.cinematicCamEnabled = true;
+    this.cinematicMode = 'combat'; // 'combat' (default: kills only) | 'all' | 'off'
+    this.skipCamForCurrentMove = false;
 
     // Hitstop + Slow-Mo for visceral kill impact
     this.hitstopTimer = 0;
@@ -132,8 +134,8 @@ export class ChessScene {
     const h = this.container.clientHeight || window.innerHeight;
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    // High-threshold bloom (1.05): prevents white armor from overexposing while keeping VFX & flames radiant
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.34, 1.05);
+    // High-threshold bloom (1.12) & restrained strength (0.28): crisp white armor detail, radiant VFX/flames
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.32, 1.12);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
   }
@@ -243,17 +245,46 @@ export class ChessScene {
       return new THREE.ShapeGeometry(s);
     };
 
-    this.selectionHighlight = new THREE.Mesh(
-      makeSquareBorder(0.485, 0.415),
+    // Selection highlight: glowing golden border + soft golden floor tint + rotating halo ring
+    this.selectionHighlight = new THREE.Group();
+    const selBorder = new THREE.Mesh(
+      makeSquareBorder(0.49, 0.41),
       new THREE.MeshBasicMaterial({
-        color: 0xf4c869,
+        color: 0xffd564,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.96,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
     );
-    this.selectionHighlight.rotation.x = -Math.PI / 2;
+    selBorder.rotation.x = -Math.PI / 2;
+
+    const selFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.92, 0.92),
+      new THREE.MeshBasicMaterial({
+        color: 0xffc845,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    selFill.rotation.x = -Math.PI / 2;
+
+    this.selectionHalo = new THREE.Mesh(
+      new THREE.RingGeometry(0.32, 0.39, 6),
+      new THREE.MeshBasicMaterial({
+        color: 0xffe484,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.selectionHalo.rotation.x = -Math.PI / 2;
+    this.selectionHalo.position.y = 0.004;
+
+    this.selectionHighlight.add(selFill, selBorder, this.selectionHalo);
     this.selectionHighlight.position.y = 0.009;
     this.selectionHighlight.visible = false;
     this.scene.add(this.selectionHighlight);
@@ -338,6 +369,9 @@ export class ChessScene {
         return;
       }
       const sq = this._raycastSquare(e);
+      const changed =
+        (sq?.row ?? -1) !== (this.hoveredSquare?.row ?? -1) ||
+        (sq?.col ?? -1) !== (this.hoveredSquare?.col ?? -1);
       this.hoveredSquare = sq;
       if (sq) {
         const { x, z } = squareToWorld(sq.row, sq.col);
@@ -349,6 +383,9 @@ export class ChessScene {
         dom.style.cursor = 'grab';
       }
       this._updateGhostPreview(sq);
+      if (changed && this.onSquareHover) {
+        this.onSquareHover(sq);
+      }
     });
 
     dom.addEventListener('pointerleave', () => {
@@ -356,6 +393,7 @@ export class ChessScene {
       this.hoveredSquare = null;
       this.hoverHighlight.visible = false;
       this._updateGhostPreview(null);
+      if (this.onSquareHover) this.onSquareHover(null);
     });
 
     dom.addEventListener('pointerup', (e) => {
@@ -380,8 +418,13 @@ export class ChessScene {
     }
   }
 
-  setCinematicCam(enabled) {
-    this.cinematicCamEnabled = enabled;
+  setCinematicMode(mode) {
+    this.cinematicMode = mode; // 'combat' | 'all' | 'off'
+  }
+
+  skipActiveCamera() {
+    this.skipCamForCurrentMove = true;
+    this.cameraAnim = null;
   }
 
   setQuality(level = 'high') {
@@ -543,6 +586,7 @@ export class ChessScene {
 
     // Cancel any previous camera transition
     this.cameraAnim = null;
+    this.skipCamForCurrentMove = false;
 
     const savedCamPos = this.camera.position.clone();
     const savedCamTarget = this.controls.target.clone();
@@ -855,7 +899,11 @@ export class ChessScene {
     const { attackerMesh, victimMesh, dirVec, sideVec, pieceType } = seq;
     const rig = attackerMesh.userData.rig;
 
-    if (this.cinematicCamEnabled) {
+    const useFollowCam =
+      !this.skipCamForCurrentMove &&
+      (this.cinematicMode === 'all' || (this.cinematicMode === 'combat' && seq.isCapture));
+
+    if (useFollowCam) {
       // Follow camera tracks moving piece, flying arrow, or swings to FRONT HERO / VICTIM-BACK angle on Leap Plunge!
       let camAnchor = attackerMesh.position;
       if (seq.phase === 'arrowFlight' && seq.flyingArrow) {
@@ -1199,7 +1247,11 @@ export class ChessScene {
         attackerMesh.position.copy(seq.endPos);
         attackerMesh.rotation.y = attackerMesh.userData.baseYaw;
 
-        if (this.cinematicCamEnabled) {
+        const useFollowCam =
+      !this.skipCamForCurrentMove &&
+      (this.cinematicMode === 'all' || (this.cinematicMode === 'combat' && seq.isCapture));
+
+    if (useFollowCam) {
           this.cameraAnim = {
             startPos: this.camera.position.clone(),
             endPos: seq.savedCamPos,
@@ -1332,26 +1384,42 @@ export class ChessScene {
 
       const pos = squareToWorld(move.to.row, move.to.col);
       if (move.captured) {
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.35, 0.46, 32),
+        // Distinct pulsing crimson double-ring capture reticle
+        const outerRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.36, 0.47, 32),
           new THREE.MeshBasicMaterial({
-            color: 0xff4545,
+            color: 0xff3b47,
             transparent: true,
-            opacity: 0.9,
+            opacity: 0.94,
             side: THREE.DoubleSide,
             depthWrite: false,
           })
         );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.set(pos.x, 0.01, pos.z);
-        this.indicatorsGroup.add(ring);
+        outerRing.rotation.x = -Math.PI / 2;
+        outerRing.position.set(pos.x, 0.011, pos.z);
+        this.indicatorsGroup.add(outerRing);
+
+        const innerRing = new THREE.Mesh(
+          new THREE.RingGeometry(0.22, 0.27, 24),
+          new THREE.MeshBasicMaterial({
+            color: 0xff858d,
+            transparent: true,
+            opacity: 0.85,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        innerRing.rotation.x = -Math.PI / 2;
+        innerRing.position.set(pos.x, 0.012, pos.z);
+        this.indicatorsGroup.add(innerRing);
       } else {
+        // Distinct luminous cyan-blue dot + subtle ring for quiet legal moves
         const dot = new THREE.Mesh(
-          new THREE.CircleGeometry(0.145, 24),
+          new THREE.CircleGeometry(0.13, 24),
           new THREE.MeshBasicMaterial({
             color: 0x3eb4ff,
             transparent: true,
-            opacity: 0.85,
+            opacity: 0.92,
             side: THREE.DoubleSide,
             depthWrite: false,
           })
@@ -1359,6 +1427,20 @@ export class ChessScene {
         dot.rotation.x = -Math.PI / 2;
         dot.position.set(pos.x, 0.01, pos.z);
         this.indicatorsGroup.add(dot);
+
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.21, 0.26, 24),
+          new THREE.MeshBasicMaterial({
+            color: 0x70d0ff,
+            transparent: true,
+            opacity: 0.65,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(pos.x, 0.01, pos.z);
+        this.indicatorsGroup.add(ring);
       }
     }
 
@@ -1624,6 +1706,10 @@ export class ChessScene {
         this.camera.position.lerpVectors(c.startPos, c.endPos, ease);
         this.controls.target.lerpVectors(c.startTarget, c.endTarget, ease);
         if (raw >= 1) this.cameraAnim = null;
+      }
+
+      if (this.selectionHighlight.visible && this.selectionHalo) {
+        this.selectionHalo.rotation.z = t * 1.4;
       }
 
       if (this.checkHighlight.visible) {

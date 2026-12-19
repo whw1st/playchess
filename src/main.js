@@ -1,4 +1,4 @@
-import { ChessEngine } from './chess/engine.js';
+import { ChessEngine, FILES, PIECE_NAMES_ZH } from './chess/engine.js';
 import { getBestMove } from './chess/ai.js';
 import { ChessScene } from './scene/ChessScene.js';
 import { chessAudio } from './audio/sound.js';
@@ -58,7 +58,9 @@ const onlineErrorEl = document.getElementById('online-error');
 const btnCreateRoom = document.getElementById('btn-create-room');
 const createdRoomBox = document.getElementById('created-room-box');
 const roomCodeDisplay = document.getElementById('room-code-display');
+const btnCopyCode = document.getElementById('btn-copy-code');
 const btnCopyInvite = document.getElementById('btn-copy-invite');
+const btnCancelWait = document.getElementById('btn-cancel-wait');
 const roomWaitText = document.getElementById('room-wait-text');
 const inputRoomCode = document.getElementById('input-room-code');
 const btnJoinRoom = document.getElementById('btn-join-room');
@@ -69,7 +71,10 @@ const btnRotLeft = document.getElementById('btn-rot-left');
 const btnRotRight = document.getElementById('btn-rot-right');
 const btnCamReset = document.getElementById('btn-cam-reset');
 const btnCopyPgn = document.getElementById('btn-copy-pgn');
+const btnExportPgn = document.getElementById('btn-export-pgn');
 const mobCopyPgn = document.getElementById('mob-copy-pgn');
+const btnClockInfo = document.getElementById('btn-clock-info');
+const selectionReadoutEl = document.getElementById('selection-readout');
 const restartModal = document.getElementById('restart-modal');
 const btnRestartCopy = document.getElementById('btn-restart-copy');
 const btnRestartCancel = document.getElementById('btn-restart-cancel');
@@ -135,7 +140,62 @@ const gameoverDesc = document.getElementById('gameover-desc');
 const btnGameoverReview = document.getElementById('btn-gameover-review');
 const btnGameoverRestart = document.getElementById('btn-gameover-restart');
 
-const scene = new ChessScene(container, handleSquareClick);
+const scene = new ChessScene(container, handleSquareClick, handleSquareHover);
+
+function squareCoordLabel(sq) {
+  return `${FILES[sq.col].toUpperCase()}${8 - sq.row}`;
+}
+
+function updateSelectionReadout(hoveredSq = null) {
+  if (!selectedSquare) {
+    if (hoveredSq) {
+      const p = engine.getPiece(hoveredSq.row, hoveredSq.col);
+      if (p) {
+        const side = p.color === 'w' ? '白方' : '黑方';
+        selectionReadoutEl.textContent = `${side}${PIECE_NAMES_ZH[p.type]} (${squareCoordLabel(hoveredSq)})`;
+        selectionReadoutEl.classList.remove('hidden');
+        return;
+      }
+    }
+    selectionReadoutEl.classList.add('hidden');
+    return;
+  }
+
+  const selPiece = engine.getPiece(selectedSquare.row, selectedSquare.col);
+  if (!selPiece) {
+    selectionReadoutEl.classList.add('hidden');
+    return;
+  }
+  const sideName = selPiece.color === 'w' ? '白方' : '黑方';
+  const base = `已选：${sideName}${PIECE_NAMES_ZH[selPiece.type]} (${squareCoordLabel(selectedSquare)})`;
+
+  if (hoveredSq && (hoveredSq.row !== selectedSquare.row || hoveredSq.col !== selectedSquare.col)) {
+    const destCoord = squareCoordLabel(hoveredSq);
+    const match = legalMovesForSelected.find((m) => m.to.row === hoveredSq.row && m.to.col === hoveredSq.col);
+    if (match) {
+      if (match.captured) {
+        const capSide = match.captured.color === 'w' ? '白方' : '黑方';
+        selectionReadoutEl.textContent = `${base} → ${destCoord}（可吃${capSide}${PIECE_NAMES_ZH[match.captured.type]}）`;
+      } else {
+        selectionReadoutEl.textContent = `${base} → ${destCoord}（可走）`;
+      }
+    } else {
+      selectionReadoutEl.textContent = `${base} → ${destCoord}（超出范围）`;
+    }
+  } else {
+    const uniqueTargets = new Set(legalMovesForSelected.map((m) => `${m.to.row},${m.to.col}`)).size;
+    selectionReadoutEl.textContent = `${base} · 可走 ${uniqueTargets} 格`;
+  }
+  selectionReadoutEl.classList.remove('hidden');
+}
+
+function handleSquareHover(sq) {
+  if (!inActiveMatch || isAnimatingMove) {
+    selectionReadoutEl.classList.add('hidden');
+    return;
+  }
+  updateSelectionReadout(sq);
+}
 
 // Auto-select balanced quality on mobile devices for smooth 60fps
 if (window.innerWidth <= 820) {
@@ -191,8 +251,8 @@ function formatClock(sec) {
 }
 
 function updateClockUI() {
-  clockWEl.textContent = `♔ ${formatClock(clockSec.w)}`;
-  clockBEl.textContent = `♚ ${formatClock(clockSec.b)}`;
+  clockWEl.textContent = `白 ${formatClock(clockSec.w)}`;
+  clockBEl.textContent = `黑 ${formatClock(clockSec.b)}`;
   clockWEl.classList.toggle('active', inActiveMatch && !matchForceOver && engine.turn === 'w');
   clockBEl.classList.toggle('active', inActiveMatch && !matchForceOver && engine.turn === 'b');
   clockWEl.classList.toggle('low', clockSec.w < 60);
@@ -262,9 +322,9 @@ function setActiveCamButton(cam, announce = false) {
   });
   const info = CAM_LABELS[cam] || CAM_LABELS.white;
   if (camCurrentLabel) camCurrentLabel.textContent = info.short;
-  if (mobCamBtn) mobCamBtn.textContent = `🎥 ${info.short}`;
+  if (mobCamBtn) mobCamBtn.textContent = info.full;
   if (announce) {
-    showBannerToast('CAMERA', `已切换至${info.full}`);
+    showBannerToast('视角切换', `已切换至${info.full}`);
   }
 }
 
@@ -391,10 +451,29 @@ function returnToStartMenu() {
   }
 }
 
+function exportPgnFile() {
+  const pgn = buildPgnText();
+  if (!pgn) {
+    showBannerToast('棋谱', '当前尚未走棋，暂无可导出棋谱');
+    return;
+  }
+  const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '.');
+  const fullPgn = `[Event "PlayChess 3D"]\n[Site "https://playchess.makeagent.cn"]\n[Date "${dateStr}"]\n[White "White"]\n[Black "Black"]\n\n${pgn}\n`;
+  const blob = new Blob([fullPgn], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `playchess-${Date.now()}.pgn`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showBannerToast('导出成功', '已下载标准 .pgn 棋谱文件');
+}
+
 function clearSelection() {
   selectedSquare = null;
   legalMovesForSelected = [];
   scene.setSelection(null, [], null);
+  updateSelectionReadout(null);
 }
 
 function handleSquareClick(row, col) {
@@ -426,9 +505,13 @@ function handleSquareClick(row, col) {
     selectedSquare = { row, col };
     legalMovesForSelected = engine.getLegalMovesForSquare(row, col);
     scene.setSelection(selectedSquare, legalMovesForSelected, piece);
+    updateSelectionReadout(null);
     chessAudio.playSelect();
     unitVoices.speak('select', piece.type, piece.id);
   } else {
+    if (selectedSquare) {
+      showBannerToast('提示', `${squareCoordLabel({ row, col })} 超出该棋子移动范围`);
+    }
     clearSelection();
   }
 }
@@ -630,15 +713,18 @@ function updateUI() {
 
   let historyHtml;
   if (engine.history.length === 0) {
-    historyHtml = '<div class="empty-history">尚未走棋</div>';
+    historyHtml = '<div class="empty-history">尚未走棋，点击白方棋子开始对局</div>';
   } else {
+    const lastIdx = engine.history.length - 1;
     const rows = [];
     for (let i = 0; i < engine.history.length; i += 2) {
       const num = Math.floor(i / 2) + 1;
       const wMove = engine.history[i]?.notation || '';
       const bMove = engine.history[i + 1]?.notation || '';
+      const wCls = i === lastIdx ? 'white-move move-latest' : 'white-move';
+      const bCls = i + 1 === lastIdx ? 'black-move move-latest' : 'black-move';
       rows.push(
-        `<div class="move-row"><span class="num">${num}.</span><span class="white-move">${wMove}</span><span class="black-move">${bMove}</span></div>`
+        `<div class="move-row"><span class="num">${num}.</span><span class="${wCls}">${wMove}</span><span class="${bCls}">${bMove}</span></div>`
       );
     }
     historyHtml = rows.join('');
@@ -820,6 +906,31 @@ btnCreateRoom.addEventListener('click', async () => {
   }
 });
 
+btnCopyCode.addEventListener('click', async () => {
+  if (!onlineRoomCode) return;
+  try {
+    await navigator.clipboard.writeText(onlineRoomCode);
+    btnCopyCode.textContent = '✓ 已复制';
+    setTimeout(() => { btnCopyCode.textContent = '复制房间号'; }, 1800);
+  } catch {
+    window.prompt('复制以下房间号：', onlineRoomCode);
+  }
+});
+
+btnCancelWait.addEventListener('click', () => {
+  onlineClient.leaveRoom();
+  createdRoomBox.classList.add('hidden');
+  onlineRoomCode = null;
+});
+
+inputRoomCode.addEventListener('input', () => {
+  inputRoomCode.value = inputRoomCode.value.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+});
+
+btnClockInfo.addEventListener('click', () => {
+  showBannerToast('棋钟规则', '10分钟快棋 · 时间归零判负 · 联机断线自动暂停计时');
+});
+
 btnCopyInvite.addEventListener('click', async () => {
   if (!onlineRoomCode) return;
   const inviteUrl = `${window.location.origin}/?room=${onlineRoomCode}`;
@@ -918,6 +1029,9 @@ btnAmbience.addEventListener('click', () => {
   btnAmbience.classList.toggle('active', next);
 });
 
+const ICON_SOUND_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+const ICON_SOUND_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+
 btnSound.addEventListener('click', () => {
   chessAudio.enabled = !chessAudio.enabled;
   unitVoices.enabled = chessAudio.enabled;
@@ -926,21 +1040,36 @@ btnSound.addEventListener('click', () => {
     chessAudio.setAmbience(false);
     btnAmbience.classList.remove('active');
   }
-  btnSound.textContent = chessAudio.enabled ? '🔊' : '🔇';
+  btnSound.innerHTML = chessAudio.enabled ? ICON_SOUND_ON : ICON_SOUND_OFF;
 });
 
-let cinematicOn = true;
-const toggleCinematic = () => {
-  cinematicOn = !cinematicOn;
-  scene.setCinematicCam(cinematicOn);
-  btnCinematic.classList.toggle('active', cinematicOn);
-  btnCinematic.textContent = cinematicOn ? '🎬 战斗特写：开' : '🎬 战斗特写：关';
-  mobCinematicBtn.classList.toggle('active', cinematicOn);
-  mobCinematicBtn.textContent = cinematicOn ? '🎬 特写:开' : '🎬 特写:关';
-  showBannerToast('CAMERA', cinematicOn ? '已开启移动与击杀战斗特写' : '已关闭战斗特写（保持全局视角）');
+// Smart 3-state cinematic camera mode ('combat' default: kills only | 'all' | 'off'), persisted in localStorage
+const CINEMATIC_MODES = [
+  { id: 'combat', desktop: '特写镜头：仅吃子', mobile: '特写:吃子', desc: '仅在吃子击杀时触发特写（推荐）' },
+  { id: 'all', desktop: '特写镜头：全程', mobile: '特写:全程', desc: '每次走子与击杀均触发追踪镜头' },
+  { id: 'off', desktop: '特写镜头：关闭', mobile: '特写:关闭', desc: '已关闭自动镜头切换（稳定全局视角）' },
+];
+let cinematicIdx = Math.max(
+  0,
+  CINEMATIC_MODES.findIndex((m) => m.id === (localStorage.getItem('playchess_cinematic_mode') || 'combat'))
+);
+const applyCinematicMode = (announce = false) => {
+  const mode = CINEMATIC_MODES[cinematicIdx];
+  scene.setCinematicMode(mode.id);
+  try { localStorage.setItem('playchess_cinematic_mode', mode.id); } catch {}
+  btnCinematic.classList.toggle('active', mode.id !== 'off');
+  btnCinematic.textContent = mode.desktop;
+  mobCinematicBtn.classList.toggle('active', mode.id !== 'off');
+  mobCinematicBtn.textContent = mode.mobile;
+  if (announce) showBannerToast('特写镜头', mode.desc);
 };
-btnCinematic.addEventListener('click', toggleCinematic);
-mobCinematicBtn.addEventListener('click', toggleCinematic);
+applyCinematicMode(false);
+const cycleCinematic = () => {
+  cinematicIdx = (cinematicIdx + 1) % CINEMATIC_MODES.length;
+  applyCinematicMode(true);
+};
+btnCinematic.addEventListener('click', cycleCinematic);
+mobCinematicBtn.addEventListener('click', cycleCinematic);
 
 // Online Resign, Draw Offer, and Quick Emotes
 btnResign.addEventListener('click', () => {
@@ -1027,8 +1156,9 @@ btnRestartCancel.addEventListener('click', () => restartModal.classList.add('hid
 btnGameoverRestart.addEventListener('click', executeConfirmedRestart);
 btnGameoverReview.addEventListener('click', () => gameoverModal.classList.add('hidden'));
 
-// Copy PGN handlers
+// Copy & Export PGN handlers
 btnCopyPgn.addEventListener('click', copyMoveHistory);
+btnExportPgn.addEventListener('click', exportPgnFile);
 mobCopyPgn.addEventListener('click', copyMoveHistory);
 btnRestartCopy.addEventListener('click', copyMoveHistory);
 btnGameoverCopy.addEventListener('click', copyMoveHistory);
@@ -1048,7 +1178,12 @@ mobDrawerClose.addEventListener('click', () => mobDrawer.classList.add('hidden')
 // Keyboard Shortcuts (Esc: deselect/close modal, R: reset camera, U: undo, Q/E/Arrows: rotate camera)
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
-  if (e.key === 'Escape') {
+  if (e.key === ' ') {
+    if (isAnimatingMove) {
+      e.preventDefault();
+      scene.skipActiveCamera();
+    }
+  } else if (e.key === 'Escape') {
     clearSelection();
     restartModal.classList.add('hidden');
     mobDrawer.classList.add('hidden');
