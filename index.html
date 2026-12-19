@@ -37,14 +37,23 @@
 
     <!-- Start Screen Overlay (3 Vertically Stacked Options) -->
     <div id="start-menu" class="start-overlay">
-      <!-- Top-Right Guest Profile & Stats Pill -->
-      <button id="start-profile-btn" class="start-profile-pill" title="查看个人战绩与最近对局">
-        <span class="profile-avatar">♛</span>
-        <div class="profile-meta">
-          <strong id="start-nickname">指挥官</strong>
-          <span id="start-stats-mini">0 场 · 胜率 0%</span>
-        </div>
-      </button>
+      <!-- Top-Right Ops Dashboard & Guest Profile Pills -->
+      <div class="start-top-actions">
+        <button id="start-ops-btn" class="start-profile-pill ops-pill" title="查看实时运营监控数据与全服榜单">
+          <span class="ops-live-badge"><i id="start-ops-dot" class="conn-dot"></i></span>
+          <div class="profile-meta">
+            <strong>运营数据 · 榜单</strong>
+            <span id="start-ops-mini">在线 -- · 房间 --</span>
+          </div>
+        </button>
+        <button id="start-profile-btn" class="start-profile-pill" title="查看个人战绩与最近对局">
+          <span class="profile-avatar">♛</span>
+          <div class="profile-meta">
+            <strong id="start-nickname">指挥官</strong>
+            <span id="start-stats-mini">0 场 · 胜率 0%</span>
+          </div>
+        </button>
+      </div>
 
       <div class="start-content">
         <div class="start-tag">MEDIEVAL TACTICAL CHESS // 3D</div>
@@ -82,6 +91,8 @@
       </div>
       <div class="start-footer">
         <span>作者：JOE · v1.0.0</span>
+        <span class="footer-dot">·</span>
+        <button id="btn-open-ops" class="footer-link">运营监控与榜单</button>
         <span class="footer-dot">·</span>
         <button id="btn-open-tutorial" class="footer-link">新手指南</button>
         <span class="footer-dot">·</span>
@@ -363,6 +374,50 @@
           <button id="btn-pause-copy" class="hud-btn">复制当前棋谱 (PGN)</button>
           <button id="btn-pause-restart" class="hud-btn">重新开始本局</button>
           <button id="btn-pause-exit" class="hud-btn">确认返回主菜单</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Operations Monitoring & Leaderboard Modal -->
+    <div id="ops-modal" class="modal-backdrop hidden">
+      <div class="modal-card ops-card">
+        <div class="ops-header">
+          <h3>运营监控与全服榜单</h3>
+          <div class="ops-live-pill">
+            <span id="ops-live-dot" class="conn-dot"></span>
+            <span id="ops-live-status">同步中...</span>
+          </div>
+        </div>
+
+        <div class="ops-metrics-grid">
+          <div class="stat-box"><b id="ops-online">--</b><span>实时在线</span></div>
+          <div class="stat-box"><b id="ops-peak">--</b><span>在线峰值</span></div>
+          <div class="stat-box"><b id="ops-rooms">--</b><span>活跃房间</span></div>
+          <div class="stat-box"><b id="ops-started">--</b><span>联机开局</span></div>
+          <div class="stat-box"><b id="ops-completed">--</b><span>累计完赛</span></div>
+          <div class="stat-box"><b id="ops-uptime">--</b><span>运行时长</span></div>
+        </div>
+
+        <div class="ops-board-head">
+          <span class="panel-label" style="margin:0;">指挥官排行榜</span>
+          <div class="ops-tabs">
+            <button id="tab-rank-wins" class="mini-link-btn active" type="button">胜场榜</button>
+            <button id="tab-rank-streak" class="mini-link-btn" type="button">连胜榜</button>
+          </div>
+        </div>
+
+        <div id="ops-leaderboard-list" class="ops-rank-list">
+          <div class="empty-history">正在加载榜单数据...</div>
+        </div>
+
+        <div class="ops-api-hint">
+          监控接口：<code>/api/stats</code>（每 5 秒自动刷新）
+        </div>
+
+        <div class="modal-actions" style="margin-top:12px;">
+          <button id="btn-ops-refresh" class="hud-btn accent">↻ 刷新数据</button>
+          <button id="btn-ops-copy-api" class="hud-btn">复制接口地址</button>
+          <button id="btn-ops-close" class="hud-btn">关闭</button>
         </div>
       </div>
     </div>

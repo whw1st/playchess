@@ -28,7 +28,91 @@ const MIME_TYPES = {
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg']);
 
 const SERVER_START_MS = Date.now();
-let totalMatchesStarted = 0;
+const DATA_DIR = path.resolve(__dirname, 'data');
+const STATS_FILE = path.join(DATA_DIR, 'stats.json');
+
+const persisted = {
+  peakOnline: 0,
+  totalMatchesStarted: 0,
+  totalMatchesCompleted: 0,
+  players: {}, // nickname -> { nickname, wins, losses, draws, bestStreak, updatedAt }
+};
+
+function loadPersistedStats() {
+  try {
+    if (!fs.existsSync(STATS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(STATS_FILE, 'utf-8'));
+    if (typeof raw.peakOnline === 'number') persisted.peakOnline = raw.peakOnline;
+    if (typeof raw.totalMatchesStarted === 'number') persisted.totalMatchesStarted = raw.totalMatchesStarted;
+    if (typeof raw.totalMatchesCompleted === 'number') persisted.totalMatchesCompleted = raw.totalMatchesCompleted;
+    if (raw.players && typeof raw.players === 'object') persisted.players = raw.players;
+  } catch {
+    // Ignore malformed or missing stats file
+  }
+}
+
+let saveTimer = null;
+function scheduleSaveStats() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(STATS_FILE, JSON.stringify(persisted, null, 2), 'utf-8');
+    } catch {
+      // Ignore write errors in read-only environments
+    }
+  }, 500);
+}
+
+loadPersistedStats();
+
+const reportRateMap = new Map(); // ip -> timestamps[]
+function canReportMatch(ip) {
+  const now = Date.now();
+  const list = (reportRateMap.get(ip) || []).filter((t) => now - t < 60000);
+  if (list.length >= 15) return false;
+  list.push(now);
+  reportRateMap.set(ip, list);
+  return true;
+}
+
+function buildLeaderboards() {
+  const arr = Object.values(persisted.players).map((p) => {
+    const total = (p.wins || 0) + (p.losses || 0) + (p.draws || 0);
+    const winRate = total > 0 ? Math.round(((p.wins || 0) / total) * 100) : 0;
+    return {
+      nickname: p.nickname,
+      wins: p.wins || 0,
+      losses: p.losses || 0,
+      draws: p.draws || 0,
+      total,
+      winRate,
+      bestStreak: p.bestStreak || 0,
+    };
+  });
+
+  const byWins = [...arr]
+    .sort((a, b) => b.wins - a.wins || b.winRate - a.winRate || b.bestStreak - a.bestStreak)
+    .slice(0, 15);
+
+  const byStreak = [...arr]
+    .sort((a, b) => b.bestStreak - a.bestStreak || b.wins - a.wins || b.winRate - a.winRate)
+    .slice(0, 15);
+
+  return { byWins, byStreak };
+}
+
+function getLiveRoomCounts() {
+  let activePlayers = 0;
+  let activeSpectators = 0;
+  for (const room of rooms.values()) {
+    if (room.players.w) activePlayers++;
+    if (room.players.b) activePlayers++;
+    activeSpectators += room.spectators.size;
+  }
+  return { activePlayers, activeSpectators };
+}
 
 function serveStatic(req, res) {
   const urlPath = (req.url || '/').split('?')[0];
@@ -39,17 +123,85 @@ function serveStatic(req, res) {
     return;
   }
 
-  if (urlPath === '/api/stats') {
+  if (urlPath === '/api/stats' && req.method === 'GET') {
+    const { activePlayers, activeSpectators } = getLiveRoomCounts();
+    const { byWins, byStreak } = buildLeaderboards();
+    const onlineClients = wss.clients.size;
+    if (onlineClients > persisted.peakOnline) {
+      persisted.peakOnline = onlineClients;
+      scheduleSaveStats();
+    }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(
       JSON.stringify({
         status: 'ok',
-        onlineClients: wss.clients.size,
+        onlineClients,
+        peakOnline: persisted.peakOnline,
         activeRooms: rooms.size,
-        totalMatchesStarted,
+        activePlayers,
+        activeSpectators,
+        totalMatchesStarted: persisted.totalMatchesStarted,
+        totalMatchesCompleted: persisted.totalMatchesCompleted,
         uptimeSec: Math.floor((Date.now() - SERVER_START_MS) / 1000),
+        leaderboard: byWins,
+        streakLeaderboard: byStreak,
       })
     );
+    return;
+  }
+
+  if (urlPath === '/api/report-match' && req.method === 'POST') {
+    const clientIp = getClientIp(req);
+    if (!canReportMatch(clientIp)) {
+      res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ status: 'error', message: 'Too many requests' }));
+      return;
+    }
+    let body = '';
+    let tooLarge = false;
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 2048) {
+        tooLarge = true;
+        req.destroy();
+      }
+    });
+    req.on('end', () => {
+      if (tooLarge) return;
+      try {
+        const data = JSON.parse(body || '{}');
+        const nickname = String(data.nickname || '').trim().slice(0, 16);
+        const outcome = data.outcome;
+        const bestStreak = Math.max(0, Math.min(999, Math.floor(Number(data.bestStreak) || 0)));
+        if (!nickname || !['win', 'loss', 'draw'].includes(outcome)) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ status: 'error', message: 'Invalid payload' }));
+          return;
+        }
+        persisted.totalMatchesCompleted += 1;
+        if (!persisted.players[nickname]) {
+          // Cap stored player dictionary at 500 entries to prevent unbounded memory growth
+          const keys = Object.keys(persisted.players);
+          if (keys.length >= 500) {
+            keys.sort((a, b) => (persisted.players[a].updatedAt || 0) - (persisted.players[b].updatedAt || 0));
+            delete persisted.players[keys[0]];
+          }
+          persisted.players[nickname] = { nickname, wins: 0, losses: 0, draws: 0, bestStreak: 0, updatedAt: Date.now() };
+        }
+        const rec = persisted.players[nickname];
+        if (outcome === 'win') rec.wins += 1;
+        else if (outcome === 'loss') rec.losses += 1;
+        else rec.draws += 1;
+        if (bestStreak > rec.bestStreak) rec.bestStreak = bestStreak;
+        rec.updatedAt = Date.now();
+        scheduleSaveStats();
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ status: 'ok' }));
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ status: 'error', message: 'Malformed JSON' }));
+      }
+    });
     return;
   }
 
@@ -211,6 +363,10 @@ wss.on('connection', (ws, req) => {
     return;
   }
   ipConnCount.set(clientIp, currentConns + 1);
+  if (wss.clients.size > persisted.peakOnline) {
+    persisted.peakOnline = wss.clients.size;
+    scheduleSaveStats();
+  }
 
   ws.isAlive = true;
   ws.clientIp = clientIp;
@@ -314,7 +470,8 @@ wss.on('connection', (ws, req) => {
       if (bothReady) {
         if (!room.startedOnce) {
           room.startedOnce = true;
-          totalMatchesStarted++;
+          persisted.totalMatchesStarted++;
+          scheduleSaveStats();
         }
         sendJson(otherWs, { type: 'game_start', code, side: otherSide, moves: room.moves, spectators: room.spectators.size });
         sendJson(ws, { type: 'game_start', code, side: assignedSide, moves: room.moves, spectators: room.spectators.size });

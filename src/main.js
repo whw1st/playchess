@@ -55,7 +55,27 @@ const startMenu = document.getElementById('start-menu');
 const gameHuds = document.querySelectorAll('.game-hud');
 const modeSubtitle = document.getElementById('mode-subtitle');
 
-// Guest profile, tutorial, legal & pause modals
+// Guest profile, ops dashboard, tutorial, legal & pause modals
+const startOpsBtn = document.getElementById('start-ops-btn');
+const startOpsDot = document.getElementById('start-ops-dot');
+const startOpsMini = document.getElementById('start-ops-mini');
+const btnOpenOps = document.getElementById('btn-open-ops');
+const opsModal = document.getElementById('ops-modal');
+const opsLiveDot = document.getElementById('ops-live-dot');
+const opsLiveStatus = document.getElementById('ops-live-status');
+const opsOnlineEl = document.getElementById('ops-online');
+const opsPeakEl = document.getElementById('ops-peak');
+const opsRoomsEl = document.getElementById('ops-rooms');
+const opsStartedEl = document.getElementById('ops-started');
+const opsCompletedEl = document.getElementById('ops-completed');
+const opsUptimeEl = document.getElementById('ops-uptime');
+const tabRankWins = document.getElementById('tab-rank-wins');
+const tabRankStreak = document.getElementById('tab-rank-streak');
+const opsLeaderboardList = document.getElementById('ops-leaderboard-list');
+const btnOpsRefresh = document.getElementById('btn-ops-refresh');
+const btnOpsCopyApi = document.getElementById('btn-ops-copy-api');
+const btnOpsClose = document.getElementById('btn-ops-close');
+
 const startProfileBtn = document.getElementById('start-profile-btn');
 const startNicknameEl = document.getElementById('start-nickname');
 const startStatsMiniEl = document.getElementById('start-stats-mini');
@@ -561,6 +581,7 @@ function returnToStartMenu() {
   showGameHUD(false);
   startMenu.classList.remove('hidden');
   refreshProfileUI();
+  fetchOpsStats();
   engine.reset();
   scene.syncBoard(engine, false);
   scene.setMenuMode(true);
@@ -916,6 +937,19 @@ function showGameOver(status) {
       pgn: buildPgnText(),
     });
     refreshProfileUI();
+
+    // Report finished match to server leaderboard (best-effort)
+    const updatedStats = profileStore.getStats();
+    fetch('/api/report-match', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nickname: profileStore.getNickname(),
+        outcome,
+        mode: gameMode,
+        bestStreak: updatedStats.bestStreak,
+      }),
+    }).catch(() => {});
   }
 
   const stats = profileStore.getStats();
@@ -1241,6 +1275,132 @@ btnPauseExit?.addEventListener('click', () => {
   returnToStartMenu();
 });
 
+// Operations Monitoring & Leaderboard Dashboard
+let opsRankTab = 'wins'; // 'wins' | 'streak'
+let lastOpsData = null;
+let opsPollTimer = null;
+
+function formatUptime(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}天${h}时`;
+  if (h > 0) return `${h}时${m}分`;
+  if (m > 0) return `${m}分${s % 60}秒`;
+  return `${s}秒`;
+}
+
+function renderOpsLeaderboard() {
+  if (!opsLeaderboardList) return;
+  const myNick = profileStore.getNickname();
+  const list = lastOpsData
+    ? (opsRankTab === 'streak' ? lastOpsData.streakLeaderboard : lastOpsData.leaderboard) || []
+    : [];
+
+  if (list.length === 0) {
+    opsLeaderboardList.innerHTML =
+      '<div class="empty-history">暂无上榜记录，完成任意一局对弈即可冲上全服榜单！</div>';
+    return;
+  }
+
+  const medals = ['🥇', '🥈', '🥉'];
+  opsLeaderboardList.innerHTML = list
+    .map((p, i) => {
+      const medal = medals[i] || `#${i + 1}`;
+      const isMe = p.nickname === myNick;
+      const rightVal = opsRankTab === 'streak' ? `连胜 ${p.bestStreak}` : `胜率 ${p.winRate}%`;
+      return `<div class="ops-rank-row${isMe ? ' is-me' : ''}"><span class="ops-rank-medal">${medal}</span><span class="ops-rank-name">${escapeHtml(p.nickname)}${isMe ? ' (我)' : ''}</span><span class="ops-rank-rec">${p.wins}胜 ${p.losses}负 ${p.draws}和</span><span class="ops-rank-badge">${rightVal}</span></div>`;
+    })
+    .join('');
+}
+
+async function fetchOpsStats() {
+  try {
+    const res = await fetch('/api/stats', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (data.status !== 'ok') throw new Error('Invalid stats response');
+    lastOpsData = data;
+
+    if (startOpsDot) startOpsDot.className = 'conn-dot online';
+    if (startOpsMini) startOpsMini.textContent = `在线 ${data.onlineClients} · 房间 ${data.activeRooms}`;
+    if (opsLiveDot) opsLiveDot.className = 'conn-dot online';
+    if (opsLiveStatus) opsLiveStatus.textContent = '实时在线 · 正常';
+
+    if (opsOnlineEl) opsOnlineEl.textContent = String(data.onlineClients);
+    if (opsPeakEl) opsPeakEl.textContent = String(data.peakOnline ?? data.onlineClients);
+    if (opsRoomsEl) opsRoomsEl.textContent = String(data.activeRooms);
+    if (opsStartedEl) opsStartedEl.textContent = String(data.totalMatchesStarted);
+    if (opsCompletedEl) opsCompletedEl.textContent = String(data.totalMatchesCompleted ?? 0);
+    if (opsUptimeEl) opsUptimeEl.textContent = formatUptime(data.uptimeSec);
+    renderOpsLeaderboard();
+  } catch {
+    if (startOpsDot) startOpsDot.className = 'conn-dot offline';
+    if (startOpsMini) startOpsMini.textContent = '本地模式 · 点击查看';
+    if (opsLiveDot) opsLiveDot.className = 'conn-dot offline';
+    if (opsLiveStatus) opsLiveStatus.textContent = '未连接运营节点（本地开发）';
+    if (opsOnlineEl) opsOnlineEl.textContent = '-';
+    if (opsPeakEl) opsPeakEl.textContent = '-';
+    if (opsRoomsEl) opsRoomsEl.textContent = '-';
+    if (opsStartedEl) opsStartedEl.textContent = '-';
+    if (opsCompletedEl) opsCompletedEl.textContent = '-';
+    if (opsUptimeEl) opsUptimeEl.textContent = '-';
+    if (opsLeaderboardList && !lastOpsData) {
+      opsLeaderboardList.innerHTML =
+        '<div class="empty-history">当前为本地前端预览模式，部署至线上或运行 <code>npm run server</code> 后即可实时查看全服数据与榜单。</div>';
+    }
+  }
+}
+
+function openOpsModal() {
+  chessAudio.playMenuClick();
+  opsModal.classList.remove('hidden');
+  fetchOpsStats();
+  if (opsPollTimer) clearInterval(opsPollTimer);
+  opsPollTimer = setInterval(() => {
+    if (!opsModal.classList.contains('hidden')) fetchOpsStats();
+  }, 5000);
+}
+
+function closeOpsModal() {
+  opsModal.classList.add('hidden');
+  if (opsPollTimer) {
+    clearInterval(opsPollTimer);
+    opsPollTimer = null;
+  }
+}
+
+startOpsBtn?.addEventListener('click', openOpsModal);
+btnOpenOps?.addEventListener('click', openOpsModal);
+btnOpsClose?.addEventListener('click', closeOpsModal);
+btnOpsRefresh?.addEventListener('click', () => {
+  fetchOpsStats();
+  showBannerToast('运营监控', '已刷新实时运营数据与榜单');
+});
+btnOpsCopyApi?.addEventListener('click', async () => {
+  const apiUrl = `${window.location.origin}/api/stats`;
+  try {
+    await navigator.clipboard.writeText(apiUrl);
+    btnOpsCopyApi.textContent = '✓ 已复制';
+    setTimeout(() => { btnOpsCopyApi.textContent = '复制接口地址'; }, 1600);
+  } catch {
+    window.prompt('复制监控接口地址：', apiUrl);
+  }
+});
+tabRankWins?.addEventListener('click', () => {
+  opsRankTab = 'wins';
+  tabRankWins.classList.add('active');
+  tabRankStreak?.classList.remove('active');
+  renderOpsLeaderboard();
+});
+tabRankStreak?.addEventListener('click', () => {
+  opsRankTab = 'streak';
+  tabRankStreak.classList.add('active');
+  tabRankWins?.classList.remove('active');
+  renderOpsLeaderboard();
+});
+
 // Guest Profile, Tutorial & Legal Modals
 startProfileBtn?.addEventListener('click', () => {
   chessAudio.playMenuClick();
@@ -1473,6 +1633,7 @@ window.addEventListener('keydown', (e) => {
       !pauseModal.classList.contains('hidden') ||
       !restartModal.classList.contains('hidden') ||
       !profileModal.classList.contains('hidden') ||
+      !opsModal.classList.contains('hidden') ||
       !tutorialModal.classList.contains('hidden') ||
       !legalModal.classList.contains('hidden') ||
       !mobDrawer.classList.contains('hidden');
@@ -1480,6 +1641,7 @@ window.addEventListener('keydown', (e) => {
       pauseModal.classList.add('hidden');
       restartModal.classList.add('hidden');
       profileModal.classList.add('hidden');
+      closeOpsModal();
       tutorialModal.classList.add('hidden');
       legalModal.classList.add('hidden');
       mobDrawer.classList.add('hidden');
@@ -1512,6 +1674,7 @@ scene.syncBoard(engine, false);
 scene.setMenuMode(true);
 updateUI();
 refreshProfileUI();
+fetchOpsStats();
 
 // Finish loading progress bar smoothly
 if (loadingBarFill) loadingBarFill.style.width = '100%';

@@ -9,6 +9,8 @@ services:
     restart: unless-stopped
     ports:
       - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-5174}:80"
+    volumes:
+      - playchess-data:/app/server/data
     mem_limit: 256m
     logging:
       driver: "json-file"
@@ -17,6 +19,9 @@ services:
         max-file: "3"
     networks:
       - playchess-net
+
+volumes:
+  playchess-data:
 
 networks:
   playchess-net:

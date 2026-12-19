@@ -204,11 +204,18 @@ body {
   transition: width 0.35s ease;
 }
 
-/* ================= START MENU PROFILE & FOOTER ================= */
-.start-profile-pill {
+/* ================= START MENU PROFILE, OPS & FOOTER ================= */
+.start-top-actions {
   position: fixed;
   top: 20px;
   right: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 42;
+}
+
+.start-profile-pill {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -220,6 +227,138 @@ body {
   cursor: pointer;
   backdrop-filter: blur(8px);
   transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.ops-live-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(44, 240, 184, 0.10);
+  border: 1px solid rgba(44, 240, 184, 0.28);
+}
+
+.ops-card {
+  width: min(500px, 94vw);
+}
+
+.ops-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ops-header h3 {
+  margin: 0;
+}
+
+.ops-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(212, 176, 106, 0.24);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ops-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.ops-board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  margin-bottom: 6px;
+}
+
+.ops-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.ops-tabs .mini-link-btn.active {
+  background: rgba(212, 169, 87, 0.22);
+  border-color: var(--accent-gold);
+  color: #ffe6a8;
+}
+
+.ops-rank-list {
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.ops-rank-row {
+  display: grid;
+  grid-template-columns: 34px 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(212, 176, 106, 0.16);
+  font-size: 12px;
+}
+
+.ops-rank-row.is-me {
+  background: rgba(212, 169, 87, 0.14);
+  border-color: rgba(212, 176, 106, 0.45);
+}
+
+.ops-rank-medal {
+  font-weight: 800;
+  text-align: center;
+  color: var(--accent-gold);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.ops-rank-name {
+  font-weight: 600;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ops-rank-rec {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ops-rank-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--delta-cyan);
+  min-width: 58px;
+  text-align: right;
+}
+
+.ops-api-hint {
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.ops-api-hint code {
+  color: var(--accent-gold);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .start-profile-pill:hover {
