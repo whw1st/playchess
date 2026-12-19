@@ -70,6 +70,164 @@ class ChessAudio {
     this._playWoodTap(260, 0.12);
   }
 
+  /**
+   * Subtle authentic gear foley matching each medieval character's equipment
+   */
+  playUnitFoley(unitType) {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    if (unitType === 'p') {
+      // Steel plate armor & gauntlet clink
+      [1480, 2320].forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, now + i * 0.03);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.85, now + 0.11 + i * 0.03);
+        g.gain.setValueAtTime(0.055, now + i * 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.12 + i * 0.03);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(now + i * 0.03); osc.stop(now + 0.14 + i * 0.03);
+      });
+    } else if (unitType === 'b') {
+      // Taut bowstring creak + light steel visor clink
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.linearRampToValueAtTime(245, now + 0.14);
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'bandpass'; flt.frequency.value = 650; flt.Q.value = 3;
+      g.gain.setValueAtTime(0.05, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(flt); flt.connect(g); g.connect(ctx.destination);
+      osc.start(now); osc.stop(now + 0.17);
+    } else if (unitType === 'r') {
+      // Heavy siege chariot iron hull clank + low wooden creak
+      this._playWoodTap(88, 0.22, 0);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(340, now + 0.02);
+      osc.frequency.exponentialRampToValueAtTime(180, now + 0.14);
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'lowpass'; flt.frequency.value = 720;
+      g.gain.setValueAtTime(0.06, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(flt); flt.connect(g); g.connect(ctx.destination);
+      osc.start(now + 0.02); osc.stop(now + 0.17);
+    } else if (unitType === 'q') {
+      // Delicate golden royal chime
+      [1046.5, 1318.5].forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now + i * 0.055);
+        g.gain.setValueAtTime(0.045, now + i * 0.055);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.34 + i * 0.055);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(now + i * 0.055); osc.stop(now + 0.36 + i * 0.055);
+      });
+    } else if (unitType === 'k') {
+      // Authoritative golden scepter thump
+      this._playWoodTap(110, 0.32, 0);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, now + 0.02);
+      g.gain.setValueAtTime(0.045, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(now + 0.02); osc.stop(now + 0.30);
+    }
+  }
+
+  /**
+   * Realistic Warhorse Foley (Horses do NOT speak English!)
+   */
+  playHorseSnort() {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Fluttering nasal horse snort (amplitude-modulated bandpass noise)
+    const dur = 0.34;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / ctx.sampleRate;
+      const env = Math.sin((t / dur) * Math.PI);
+      const flutter = 0.55 + 0.45 * Math.sin(t * Math.PI * 2 * 24);
+      data[i] = (Math.random() * 2 - 1) * env * flutter;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const flt = ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.setValueAtTime(680, now);
+    flt.frequency.exponentialRampToValueAtTime(360, now + dur);
+    flt.Q.value = 2.4;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(flt); flt.connect(g); g.connect(ctx.destination);
+    src.start(now);
+
+    // Bridle & metal barding light jingle
+    this._playWoodTap(210, 0.14, 0.06);
+  }
+
+  playHorseHooves() {
+    // Rhythmic double hoof clop on wooden board
+    this._playWoodTap(185, 0.22, 0.0);
+    this._playWoodTap(235, 0.20, 0.11);
+    this._playWoodTap(175, 0.18, 0.22);
+  }
+
+  playHorseNeigh() {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Expressive warhorse battle whinny / neigh (FM-vibrato formant sweep)
+    const dur = 0.62;
+    const carrier = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const flt = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    carrier.type = 'sawtooth';
+    carrier.frequency.setValueAtTime(520, now);
+    carrier.frequency.exponentialRampToValueAtTime(860, now + 0.14);
+    carrier.frequency.exponentialRampToValueAtTime(420, now + 0.45);
+    carrier.frequency.exponentialRampToValueAtTime(260, now + dur);
+
+    lfo.frequency.value = 18;
+    lfoGain.gain.value = 38;
+    lfo.connect(lfoGain);
+    lfoGain.connect(carrier.frequency);
+
+    flt.type = 'bandpass';
+    flt.frequency.setValueAtTime(1150, now);
+    flt.frequency.exponentialRampToValueAtTime(700, now + dur);
+    flt.Q.value = 3.2;
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    carrier.connect(flt); flt.connect(gain); gain.connect(ctx.destination);
+    carrier.start(now); lfo.start(now);
+    carrier.stop(now + dur + 0.02); lfo.stop(now + dur + 0.02);
+  }
+
   playMove() {
     this._playWoodTap(175, 0.30);
   }
