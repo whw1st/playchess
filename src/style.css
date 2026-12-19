@@ -431,7 +431,7 @@ body {
 .hud-right {
   position: fixed;
   top: 14px;
-  height: min(calc(100vh - 28px), 548px);
+  height: min(calc(100vh - 28px), 520px);
   width: 196px;
   display: flex;
   flex-direction: column;
@@ -448,20 +448,55 @@ body {
   right: 16px;
 }
 
-.hud-left .panel-hint {
-  margin-top: auto;
+/* Exact 3-band vertical alignment between Left & Right columns */
+.left-top-card {
+  height: 184px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }
 
+.top-controls-card {
+  position: relative;
+  z-index: 50;
+  overflow: visible;
+  height: 70px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.cap-card {
+  height: 49px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.left-mid-card,
 .hud-right .history-section {
   flex: 1;
-  min-height: 88px;
+  min-height: 110px;
   max-height: none;
+  display: flex;
+  flex-direction: column;
 }
 
-/* Custom Glassmorphic Dropdown (replaces native OS blue select popup) */
+.hud-left .panel-hint,
+.hud-right .delta-turn-hud {
+  height: 86px;
+  flex-shrink: 0;
+}
+
+/* Custom Glassmorphic Dropdown (proper z-index above all sibling cards, zero clipping!) */
 .custom-select {
   position: relative;
   width: 100%;
+  z-index: 60;
+}
+
+.custom-select.open {
+  z-index: 90;
 }
 
 .cselect-trigger {
@@ -472,6 +507,12 @@ body {
   gap: 4px;
   padding: 5px 7px !important;
   text-align: left;
+  outline: none;
+}
+
+.cselect-trigger:focus {
+  outline: none;
+  border-color: var(--accent-gold);
 }
 
 .cselect-caret {
@@ -486,16 +527,16 @@ body {
   top: calc(100% + 4px);
   left: 0;
   right: 0;
-  z-index: 60;
+  z-index: 100;
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 4px;
-  background: rgba(20, 16, 14, 0.78);
+  background: rgba(20, 16, 14, 0.88);
   border: 1px solid var(--border-gold);
   border-radius: 8px;
-  backdrop-filter: blur(12px);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
 }
 
 .cselect-opt {

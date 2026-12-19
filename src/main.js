@@ -94,8 +94,11 @@ const difficultySelect = document.getElementById('difficulty-select');
 const qualitySelect = document.getElementById('quality-select');
 
 function closeAllCustomSelects(exceptEl = null) {
-  document.querySelectorAll('.custom-select .cselect-menu').forEach((menu) => {
-    if (menu.parentElement !== exceptEl) menu.classList.add('hidden');
+  document.querySelectorAll('.custom-select').forEach((sel) => {
+    if (sel !== exceptEl) {
+      sel.classList.remove('open');
+      sel.querySelector('.cselect-menu')?.classList.add('hidden');
+    }
   });
 }
 
@@ -117,6 +120,7 @@ function bindCustomSelect(el, onChange) {
     const isOpen = !menu.classList.contains('hidden');
     closeAllCustomSelects(el);
     menu.classList.toggle('hidden', isOpen);
+    el.classList.toggle('open', !isOpen);
   });
   el.querySelectorAll('.cselect-opt').forEach((opt) => {
     opt.addEventListener('click', (e) => {
@@ -124,6 +128,7 @@ function bindCustomSelect(el, onChange) {
       const val = opt.dataset.val;
       setCustomSelectValue(el, val);
       menu.classList.add('hidden');
+      el.classList.remove('open');
       onChange(val);
     });
   });
@@ -272,7 +277,7 @@ const onlineClient = new OnlineClient({
   onClose: () => {
     if (gameMode === 'online') {
       opponentOnline = false;
-      modeSubtitle.textContent = `联机已断开 · 房间 ${onlineRoomCode || ''}`;
+      if (modeSubtitle) modeSubtitle.textContent = `联机已断开 · 房间 ${onlineRoomCode || ''}`;
       statusText.textContent = '与联机服务器断开连接';
     }
   },
@@ -329,7 +334,7 @@ function stopClock() {
 function updateOnlineSubtitle() {
   const roleLabel = onlineSide === 'w' ? '我方执白' : onlineSide === 'b' ? '我方执黑' : '👁 观战模式';
   const specStr = spectatorCount > 0 ? ` · 观众 ${spectatorCount}` : '';
-  modeSubtitle.textContent = `联机房间 ${onlineRoomCode} · ${roleLabel}${specStr}`;
+  if (modeSubtitle) modeSubtitle.textContent = `联机房间 ${onlineRoomCode} · ${roleLabel}${specStr}`;
 }
 
 function replayMovesOnEngine(moves = []) {
@@ -436,12 +441,14 @@ function enterGame(mode, side = 'w', initialMoves = null) {
   onlineControlsEl.classList.toggle('hidden', !isOnlinePlayer);
   emotePanelEl.classList.toggle('hidden', mode !== 'online');
 
-  if (mode === 'pve') {
-    modeSubtitle.textContent = `中世纪黑白军团 · 人机对战（${pvePlayerSide === 'w' ? '执白' : '执黑'}）`;
-  } else if (mode === 'pvp') {
-    modeSubtitle.textContent = '中世纪黑白军团 · 本地双人';
-  } else {
-    updateOnlineSubtitle();
+  if (modeSubtitle) {
+    if (mode === 'pve') {
+      modeSubtitle.textContent = `中世纪黑白军团 · 人机对战（${pvePlayerSide === 'w' ? '执白' : '执黑'}）`;
+    } else if (mode === 'pvp') {
+      modeSubtitle.textContent = '中世纪黑白军团 · 本地双人';
+    } else {
+      updateOnlineSubtitle();
+    }
   }
 
   scene.setMenuMode(false);
@@ -1043,7 +1050,7 @@ btnCamReset.addEventListener('click', () => {
 bindCustomSelect(pveSideSelect, (val) => {
   pvePlayerSide = val;
   if (gameMode === 'pve') {
-    modeSubtitle.textContent = `中世纪黑白军团 · 人机对战（${pvePlayerSide === 'w' ? '执白' : '执黑'}）`;
+    if (modeSubtitle) modeSubtitle.textContent = `中世纪黑白军团 · 人机对战（${pvePlayerSide === 'w' ? '执白' : '执黑'}）`;
     const cam = pvePlayerSide === 'b' ? 'black' : 'white';
     scene.setCameraPreset(cam);
     setActiveCamButton(cam);
