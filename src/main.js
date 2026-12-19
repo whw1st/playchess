@@ -50,6 +50,10 @@ const gameHuds = document.querySelectorAll('.game-hud');
 const modeSubtitle = document.getElementById('mode-subtitle');
 
 const onlineModal = document.getElementById('online-modal');
+const onlineConnDot = document.getElementById('online-conn-dot');
+const onlineConnText = document.getElementById('online-conn-text');
+const btnOnlineRetry = document.getElementById('btn-online-retry');
+const btnOnlineFallbackPve = document.getElementById('btn-online-fallback-pve');
 const onlineErrorEl = document.getElementById('online-error');
 const btnCreateRoom = document.getElementById('btn-create-room');
 const createdRoomBox = document.getElementById('created-room-box');
@@ -59,6 +63,17 @@ const roomWaitText = document.getElementById('room-wait-text');
 const inputRoomCode = document.getElementById('input-room-code');
 const btnJoinRoom = document.getElementById('btn-join-room');
 const btnOnlineCancel = document.getElementById('btn-online-cancel');
+
+const camCurrentLabel = document.getElementById('cam-current-label');
+const btnCamReset = document.getElementById('btn-cam-reset');
+const btnCopyPgn = document.getElementById('btn-copy-pgn');
+const mobCopyPgn = document.getElementById('mob-copy-pgn');
+const restartModal = document.getElementById('restart-modal');
+const btnRestartCopy = document.getElementById('btn-restart-copy');
+const btnRestartCancel = document.getElementById('btn-restart-cancel');
+const btnRestartConfirm = document.getElementById('btn-restart-confirm');
+const btnGameoverCopy = document.getElementById('btn-gameover-copy');
+const ariaAnnouncer = document.getElementById('aria-announcer');
 
 const statusPill = document.getElementById('status-pill');
 const turnDot = document.getElementById('turn-dot');
@@ -232,10 +247,75 @@ function replayMovesOnEngine(moves = []) {
   updateUI();
 }
 
-function setActiveCamButton(cam) {
+const CAM_LABELS = {
+  white: { full: '白方视角', short: '白方' },
+  black: { full: '黑方视角', short: '黑方' },
+  showcase: { full: '立体斜视', short: '斜视' },
+  top: { full: '俯视视角', short: '俯视' },
+};
+
+function setActiveCamButton(cam, announce = false) {
   document.querySelectorAll('[data-cam]').forEach((b) => {
     b.classList.toggle('active', b.dataset.cam === cam);
   });
+  const info = CAM_LABELS[cam] || CAM_LABELS.white;
+  if (camCurrentLabel) camCurrentLabel.textContent = info.short;
+  if (mobCamBtn) mobCamBtn.textContent = `🎥 ${info.short}`;
+  if (announce) {
+    showBannerToast('CAMERA', `已切换至${info.full}`);
+  }
+}
+
+function getDefaultCameraPreset() {
+  if (gameMode === 'online' && onlineSide === 'b') return 'black';
+  if (gameMode === 'pve' && pvePlayerSide === 'b') return 'black';
+  return 'white';
+}
+
+function buildPgnText() {
+  if (engine.history.length === 0) return '';
+  const parts = [];
+  for (let i = 0; i < engine.history.length; i += 2) {
+    const num = Math.floor(i / 2) + 1;
+    const wMove = engine.history[i]?.notation || '';
+    const bMove = engine.history[i + 1]?.notation || '';
+    parts.push(`${num}. ${wMove}${bMove ? ' ' + bMove : ''}`);
+  }
+  return parts.join(' ');
+}
+
+async function copyMoveHistory() {
+  const pgn = buildPgnText();
+  if (!pgn) {
+    showBannerToast('棋谱', '当前尚未走棋，暂无可复制棋谱');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(pgn);
+    showBannerToast('棋谱已复制', pgn.length > 44 ? pgn.slice(0, 44) + '...' : pgn);
+  } catch {
+    window.prompt('复制以下标准棋谱：', pgn);
+  }
+}
+
+async function checkOnlineServerStatus() {
+  onlineConnDot.className = 'conn-dot';
+  onlineConnText.textContent = '正在检测联机服务...';
+  btnCreateRoom.disabled = true;
+  btnJoinRoom.disabled = true;
+  showOnlineError('');
+  try {
+    await onlineClient.connect();
+    onlineConnDot.className = 'conn-dot online';
+    onlineConnText.textContent = '联机服务在线，可创建或加入房间';
+    btnCreateRoom.disabled = false;
+    btnJoinRoom.disabled = false;
+  } catch {
+    onlineConnDot.className = 'conn-dot offline';
+    onlineConnText.textContent = '未连接到联机服务（本地开发请运行 npm run server）';
+    btnCreateRoom.disabled = false;
+    btnJoinRoom.disabled = false;
+  }
 }
 
 function enterGame(mode, side = 'w', initialMoves = null) {
@@ -498,14 +578,24 @@ function updateUI() {
   }
 
   statusPill.classList.toggle('in-check', !!status.inCheck);
+  if (ariaAnnouncer) ariaAnnouncer.textContent = statusText.textContent;
   updateClockUI();
 
-  // Delta Force Style Tactical Turn Counter
+  // Undo button disabled state when no moves exist or busy
+  const canUndo =
+    gameMode !== 'online' &&
+    engine.history.length > 0 &&
+    !aiThinking &&
+    !isAnimatingMove;
+  btnUndo.disabled = !canUndo;
+  mobUndoBtn.disabled = !canUndo;
+
+  // Delta Force Style Tactical Turn Counter (clear Chinese labels + tactical digits)
   const turnNum = engine.fullmoveNumber;
   const plyNum = engine.history.length;
   deltaTurnNumEl.textContent = String(turnNum).padStart(2, '0');
   deltaPlyNumEl.textContent = String(plyNum).padStart(2, '0');
-  deltaSideBadgeEl.textContent = engine.turn === 'w' ? 'WHITE' : 'BLACK';
+  deltaSideBadgeEl.textContent = engine.turn === 'w' ? '白方行动' : '黑方行动';
   deltaSideBadgeEl.classList.toggle('black', engine.turn === 'b');
 
   if (turnNum !== lastRenderedTurnNum) {
@@ -707,6 +797,13 @@ document.getElementById('menu-online').addEventListener('click', () => {
   createdRoomBox.classList.add('hidden');
   inputRoomCode.value = '';
   onlineModal.classList.remove('hidden');
+  checkOnlineServerStatus();
+});
+
+btnOnlineRetry.addEventListener('click', checkOnlineServerStatus);
+btnOnlineFallbackPve.addEventListener('click', () => {
+  onlineClient.disconnect();
+  enterGame('pve');
 });
 
 btnCreateRoom.addEventListener('click', async () => {
@@ -772,9 +869,15 @@ document.querySelectorAll('.promo-btn').forEach((btn) => {
 
 document.querySelectorAll('[data-cam]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    setActiveCamButton(btn.dataset.cam);
+    setActiveCamButton(btn.dataset.cam, true);
     scene.setCameraPreset(btn.dataset.cam);
   });
+});
+
+btnCamReset.addEventListener('click', () => {
+  const def = getDefaultCameraPreset();
+  setActiveCamButton(def, true);
+  scene.setCameraPreset(def);
 });
 
 pveSideSelect.addEventListener('change', () => {
@@ -820,8 +923,10 @@ const toggleCinematic = () => {
   cinematicOn = !cinematicOn;
   scene.setCinematicCam(cinematicOn);
   btnCinematic.classList.toggle('active', cinematicOn);
-  btnCinematic.textContent = cinematicOn ? '🎬 电影镜头：开' : '🎬 电影镜头：关';
+  btnCinematic.textContent = cinematicOn ? '🎬 战斗特写：开' : '🎬 战斗特写：关';
   mobCinematicBtn.classList.toggle('active', cinematicOn);
+  mobCinematicBtn.textContent = cinematicOn ? '🎬 特写:开' : '🎬 特写:关';
+  showBannerToast('CAMERA', cinematicOn ? '已开启移动与击杀战斗特写' : '已关闭战斗特写（保持全局视角）');
 };
 btnCinematic.addEventListener('click', toggleCinematic);
 mobCinematicBtn.addEventListener('click', toggleCinematic);
@@ -868,31 +973,54 @@ const handleUndo = () => {
   clearSelection();
   matchForceOver = false;
   gameoverModal.classList.add('hidden');
+  let undoneCount = 1;
   if (gameMode === 'pve' && engine.turn === pvePlayerSide && engine.history.length >= 2) {
     engine.undo();
     engine.undo();
+    undoneCount = 2;
   } else {
     engine.undo();
   }
   scene.syncBoard(engine, false);
   chessAudio.playMove();
   updateUI();
+  showBannerToast('悔棋', undoneCount === 2 ? '已撤销上一轮（玩家 + AI）' : '已撤销上一步');
 };
 btnUndo.addEventListener('click', handleUndo);
 mobUndoBtn.addEventListener('click', handleUndo);
 
-const handleRestart = () => {
-  if (isAnimatingMove) return;
+const executeConfirmedRestart = () => {
+  restartModal.classList.add('hidden');
   if (gameMode === 'online') {
     if (onlineSide === 's') return;
     onlineClient.sendRestart();
   }
   resetGame();
+  showBannerToast('新对局', '棋盘已重置，重新开局！');
 };
-btnRestart.addEventListener('click', handleRestart);
-mobRestartBtn.addEventListener('click', handleRestart);
-btnGameoverRestart.addEventListener('click', handleRestart);
+
+const handleRestartClick = () => {
+  if (isAnimatingMove) return;
+  if (gameMode === 'online' && onlineSide === 's') return;
+  const status = engine.getGameStatus();
+  if (engine.history.length > 0 && !status.over && !matchForceOver) {
+    restartModal.classList.remove('hidden');
+  } else {
+    executeConfirmedRestart();
+  }
+};
+btnRestart.addEventListener('click', handleRestartClick);
+mobRestartBtn.addEventListener('click', handleRestartClick);
+btnRestartConfirm.addEventListener('click', executeConfirmedRestart);
+btnRestartCancel.addEventListener('click', () => restartModal.classList.add('hidden'));
+btnGameoverRestart.addEventListener('click', executeConfirmedRestart);
 btnGameoverReview.addEventListener('click', () => gameoverModal.classList.add('hidden'));
+
+// Copy PGN handlers
+btnCopyPgn.addEventListener('click', copyMoveHistory);
+mobCopyPgn.addEventListener('click', copyMoveHistory);
+btnRestartCopy.addEventListener('click', copyMoveHistory);
+btnGameoverCopy.addEventListener('click', copyMoveHistory);
 
 // Mobile Dock Camera Cycle & History Drawer
 const camOrder = ['white', 'black', 'showcase', 'top'];
@@ -901,10 +1029,26 @@ mobCamBtn.addEventListener('click', () => {
   mobCamIdx = (mobCamIdx + 1) % camOrder.length;
   const preset = camOrder[mobCamIdx];
   scene.setCameraPreset(preset);
-  setActiveCamButton(preset);
+  setActiveCamButton(preset, true);
 });
 mobHistoryBtn.addEventListener('click', () => mobDrawer.classList.toggle('hidden'));
 mobDrawerClose.addEventListener('click', () => mobDrawer.classList.add('hidden'));
+
+// Keyboard Shortcuts (Esc: deselect/close modal, R: reset camera, U: undo)
+window.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+  if (e.key === 'Escape') {
+    clearSelection();
+    restartModal.classList.add('hidden');
+    mobDrawer.classList.add('hidden');
+  } else if ((e.key === 'r' || e.key === 'R') && inActiveMatch) {
+    const def = getDefaultCameraPreset();
+    setActiveCamButton(def, true);
+    scene.setCameraPreset(def);
+  } else if ((e.key === 'u' || e.key === 'U') && inActiveMatch) {
+    handleUndo();
+  }
+});
 
 // Initial setup
 scene.syncBoard(engine, false);

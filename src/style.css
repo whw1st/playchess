@@ -476,6 +476,68 @@ body {
   flex: 1;
 }
 
+.hud-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.mini-link-btn {
+  background: transparent;
+  border: 1px solid rgba(212, 176, 106, 0.28);
+  color: var(--text-muted);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.mini-link-btn:hover {
+  color: var(--text-main);
+  border-color: var(--accent-gold);
+}
+
+.online-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.conn-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f4c869;
+}
+
+.conn-dot.online {
+  background: #2cf0b8;
+  box-shadow: 0 0 8px #2cf0b8;
+}
+
+.conn-dot.offline {
+  background: #ff4d5a;
+  box-shadow: 0 0 8px #ff4d5a;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
 .hud-btn:hover,
 .hud-select:hover {
   background: rgba(68, 52, 42, 0.92);

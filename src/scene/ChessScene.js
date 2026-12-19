@@ -78,11 +78,12 @@ export class ChessScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.04;
     this.container.appendChild(this.renderer.domElement);
 
-    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 100);
-    this.camera.position.set(6.8, 6.2, 8.2);
+    const isNarrow = w <= 820;
+    this.camera = new THREE.PerspectiveCamera(isNarrow ? 48 : 40, w / h, 0.1, 100);
+    this.camera.position.set(6.8, 6.2, isNarrow ? 10.6 : 8.2);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -96,6 +97,7 @@ export class ChessScene {
     this._onResize = () => {
       const nw = this.container.clientWidth || window.innerWidth;
       const nh = this.container.clientHeight || window.innerHeight;
+      this.camera.fov = nw <= 820 ? 48 : 40;
       this.camera.aspect = nw / nh;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(nw, nh);
@@ -111,8 +113,8 @@ export class ChessScene {
     const h = this.container.clientHeight || window.innerHeight;
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    // High-threshold selective bloom so sword beams, arrows, lightning, and candle flames glow cinematically
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.42, 0.36, 0.86);
+    // High-threshold bloom (1.05): prevents white armor from overexposing while keeping VFX & flames radiant
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.34, 1.05);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
   }
@@ -158,7 +160,7 @@ export class ChessScene {
     const hemi = new THREE.HemisphereLight(0xfff1dc, 0x261a14, 0.56);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffe9cc, 2.15);
+    const keyLight = new THREE.DirectionalLight(0xffe9cc, 1.88);
     keyLight.position.set(7.5, 11.2, 6.8);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);

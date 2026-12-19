@@ -53,6 +53,12 @@
         <h3>跨设备联机对战大厅</h3>
         <p>支持不同手机、电脑通过房间号或邀请链接实时联机对弈</p>
 
+        <div class="online-status-row">
+          <span id="online-conn-dot" class="conn-dot"></span>
+          <span id="online-conn-text">正在检测联机服务...</span>
+          <button id="btn-online-retry" class="hud-btn" style="padding:3px 8px;font-size:11px;">↻ 重试</button>
+        </div>
+
         <div id="online-error" class="online-error hidden"></div>
 
         <div class="online-block">
@@ -73,6 +79,7 @@
         </div>
 
         <div class="modal-actions" style="margin-top: 16px;">
+          <button id="btn-online-fallback-pve" class="hud-btn">改玩人机对战</button>
           <button id="btn-online-cancel" class="hud-btn">返回主菜单</button>
         </div>
       </div>
@@ -131,20 +138,21 @@
     <!-- Left Floating Controls -->
     <aside class="hud-left game-hud hidden">
       <div class="panel-section">
-        <div class="panel-label">视角切换</div>
+        <div class="panel-label row-between"><span>视角切换</span><b id="cam-current-label" class="mat-adv">白方</b></div>
         <div class="btn-grid">
-          <button class="hud-btn active" data-cam="white">白方</button>
-          <button class="hud-btn" data-cam="black">黑方</button>
+          <button class="hud-btn active" data-cam="white">白方视角</button>
+          <button class="hud-btn" data-cam="black">黑方视角</button>
           <button class="hud-btn" data-cam="showcase">立体斜视</button>
           <button class="hud-btn" data-cam="top">俯视</button>
         </div>
+        <button id="btn-cam-reset" class="hud-btn full-w" style="margin-top:6px;">↺ 复位默认视角 (R)</button>
       </div>
 
       <div class="panel-section">
         <div class="panel-label">对局操作</div>
         <div class="btn-col">
-          <button id="btn-cinematic" class="hud-btn active">🎬 电影镜头：开</button>
-          <button id="btn-undo" class="hud-btn">↶ 悔棋</button>
+          <button id="btn-cinematic" class="hud-btn active">🎬 战斗特写：开</button>
+          <button id="btn-undo" class="hud-btn" disabled>↶ 悔棋 (U)</button>
           <div id="online-controls" class="btn-grid hidden">
             <button id="btn-draw-offer" class="hud-btn">🤝 求和</button>
             <button id="btn-resign" class="hud-btn">🏳️ 认输</button>
@@ -181,7 +189,10 @@
         <div class="captured-row" id="captured-by-black"></div>
       </div>
       <div class="panel-section history-section">
-        <div class="panel-label">棋谱记录</div>
+        <div class="panel-label row-between">
+          <span>棋谱记录</span>
+          <button id="btn-copy-pgn" class="mini-link-btn" title="复制当前标准棋谱">📋 复制</button>
+        </div>
         <div class="move-list" id="move-list">
           <div class="empty-history">尚未走棋</div>
         </div>
@@ -190,10 +201,10 @@
 
     <!-- Mobile Bottom Dock (only shown on <= 820px screens) -->
     <nav class="mobile-dock game-hud hidden" id="mobile-dock">
-      <button id="mob-cam" class="hud-btn">🎥 视角</button>
-      <button id="mob-cinematic" class="hud-btn active">🎬 镜头</button>
+      <button id="mob-cam" class="hud-btn">🎥 白方</button>
+      <button id="mob-cinematic" class="hud-btn active">🎬 特写:开</button>
       <button id="mob-history" class="hud-btn">📜 棋谱</button>
-      <button id="mob-undo" class="hud-btn">↶ 悔棋</button>
+      <button id="mob-undo" class="hud-btn" disabled>↶ 悔棋</button>
       <button id="mob-restart" class="hud-btn accent">⟳ 重开</button>
     </nav>
 
@@ -201,7 +212,10 @@
     <div id="mobile-drawer" class="mobile-drawer hidden">
       <div class="mobile-drawer-head">
         <span>战况与棋谱记录</span>
-        <button id="mob-drawer-close" class="hud-btn">关闭</button>
+        <div style="display:flex;gap:6px;">
+          <button id="mob-copy-pgn" class="hud-btn">📋 复制棋谱</button>
+          <button id="mob-drawer-close" class="hud-btn">关闭</button>
+        </div>
       </div>
       <div class="panel-label row-between"><span>白方吃子</span><b class="mat-adv" id="mob-mat-white"></b></div>
       <div class="captured-row" id="mob-cap-white"></div>
@@ -211,30 +225,46 @@
       <div class="move-list" id="mob-move-list" style="max-height:180px;"></div>
     </div>
 
-    <!-- Bottom-Center RTS Unit Voice Subtitle Toast -->
+    <!-- Bottom-Center RTS Unit Voice / Tactical Toast -->
     <div id="voice-toast" class="voice-toast hidden">
       <span class="voice-unit" id="voice-unit">TEMPLAR SOLDIER</span>
       <span class="voice-quote" id="voice-quote">"Awaiting orders, Commander."</span>
     </div>
+
+    <!-- Screen Reader Live Region for Accessibility -->
+    <div id="aria-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
     <!-- Bottom-Right Delta Force Style Tactical Turn Counter -->
     <div class="delta-turn-hud game-hud hidden" id="delta-turn-hud">
       <div class="delta-accent-bar"></div>
       <div class="delta-body">
         <div class="delta-top-meta">
-          <span class="delta-tag">ROUND // 回合</span>
-          <span class="delta-side-badge" id="delta-side-badge">WHITE</span>
+          <span class="delta-tag">第 N 回合</span>
+          <span class="delta-side-badge" id="delta-side-badge">白方行动</span>
         </div>
         <div class="delta-digits-row">
           <span class="delta-main-num" id="delta-turn-num">01</span>
           <span class="delta-slash">/</span>
           <div class="delta-sub-col">
             <span class="delta-sub-num" id="delta-ply-num">00</span>
-            <span class="delta-sub-label">STEPS</span>
+            <span class="delta-sub-label">总步数</span>
           </div>
         </div>
         <div class="delta-ticks">
           <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+      </div>
+    </div>
+
+    <!-- Restart Confirmation Modal -->
+    <div id="restart-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <h3>确认重新开局？</h3>
+        <p>当前对局进度将被清空，建议先复制棋谱保存复盘记录。</p>
+        <div class="modal-actions">
+          <button id="btn-restart-copy" class="hud-btn">📋 复制棋谱</button>
+          <button id="btn-restart-cancel" class="hud-btn">取消</button>
+          <button id="btn-restart-confirm" class="hud-btn accent">确认重开</button>
         </div>
       </div>
     </div>
@@ -259,6 +289,7 @@
         <h3 id="gameover-title">对局结束</h3>
         <p id="gameover-desc"></p>
         <div class="modal-actions">
+          <button id="btn-gameover-copy" class="hud-btn">📋 复制棋谱</button>
           <button id="btn-gameover-review" class="hud-btn">查看棋盘</button>
           <button id="btn-gameover-restart" class="hud-btn accent">再来一局</button>
         </div>

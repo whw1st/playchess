@@ -333,14 +333,14 @@ export function createPieceMaterials() {
 
   const whiteMats = {
     armor: new THREE.MeshStandardMaterial({
-      color: 0xe8ebf2,
-      roughness: 0.24,
-      metalness: 0.8,
+      color: 0xd4dae4,
+      roughness: 0.30,
+      metalness: 0.78,
     }),
     cloth: new THREE.MeshStandardMaterial({
-      color: 0xf4efe4,
-      roughness: 0.78,
-      metalness: 0.04,
+      color: 0xe6dfd0,
+      roughness: 0.82,
+      metalness: 0.03,
     }),
     clothAccent: new THREE.MeshStandardMaterial({
       color: 0xb02832, // St. George / Royal Tudor Crimson accent on White army
