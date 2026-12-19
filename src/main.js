@@ -73,7 +73,6 @@ const tabRankWins = document.getElementById('tab-rank-wins');
 const tabRankStreak = document.getElementById('tab-rank-streak');
 const opsLeaderboardList = document.getElementById('ops-leaderboard-list');
 const btnOpsRefresh = document.getElementById('btn-ops-refresh');
-const btnOpsCopyApi = document.getElementById('btn-ops-copy-api');
 const btnOpsClose = document.getElementById('btn-ops-close');
 
 const startProfileBtn = document.getElementById('start-profile-btn');
@@ -1337,9 +1336,9 @@ async function fetchOpsStats() {
     renderOpsLeaderboard();
   } catch {
     if (startOpsDot) startOpsDot.className = 'conn-dot offline';
-    if (startOpsMini) startOpsMini.textContent = '本地模式 · 点击查看';
+    if (startOpsMini) startOpsMini.textContent = '实时榜单 · 点击查看';
     if (opsLiveDot) opsLiveDot.className = 'conn-dot offline';
-    if (opsLiveStatus) opsLiveStatus.textContent = '未连接运营节点（本地开发）';
+    if (opsLiveStatus) opsLiveStatus.textContent = '暂未连接服务';
     if (opsOnlineEl) opsOnlineEl.textContent = '-';
     if (opsPeakEl) opsPeakEl.textContent = '-';
     if (opsRoomsEl) opsRoomsEl.textContent = '-';
@@ -1347,8 +1346,7 @@ async function fetchOpsStats() {
     if (opsCompletedEl) opsCompletedEl.textContent = '-';
     if (opsUptimeEl) opsUptimeEl.textContent = '-';
     if (opsLeaderboardList && !lastOpsData) {
-      opsLeaderboardList.innerHTML =
-        '<div class="empty-history">当前为本地前端预览模式，部署至线上或运行 <code>npm run server</code> 后即可实时查看全服数据与榜单。</div>';
+      opsLeaderboardList.innerHTML = '<div class="empty-history">暂无榜单数据</div>';
     }
   }
 }
@@ -1377,16 +1375,6 @@ btnOpsClose?.addEventListener('click', closeOpsModal);
 btnOpsRefresh?.addEventListener('click', () => {
   fetchOpsStats();
   showBannerToast('运营监控', '已刷新实时运营数据与榜单');
-});
-btnOpsCopyApi?.addEventListener('click', async () => {
-  const apiUrl = `${window.location.origin}/api/stats`;
-  try {
-    await navigator.clipboard.writeText(apiUrl);
-    btnOpsCopyApi.textContent = '✓ 已复制';
-    setTimeout(() => { btnOpsCopyApi.textContent = '复制接口地址'; }, 1600);
-  } catch {
-    window.prompt('复制监控接口地址：', apiUrl);
-  }
 });
 tabRankWins?.addEventListener('click', () => {
   opsRankTab = 'wins';
