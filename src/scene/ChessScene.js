@@ -14,6 +14,7 @@ import {
   createKingThunderVFX,
 } from './vfx.js';
 import { chessAudio } from '../audio/sound.js';
+import { unitVoices } from '../audio/voices.js';
 
 function lerpAngle(a, b, t) {
   let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -400,6 +401,13 @@ export class ChessScene {
     const isCapture = !!record.captured;
     const pieceType = record.piece.type;
     const isArcherKill = isCapture && pieceType === 'b';
+    // Randomly pick between Style A (original horizontal pierce) and Style B (jumping front-camera plunge stab) for Pawn kills
+    const pawnKillVariant =
+      isCapture && pieceType === 'p'
+        ? Math.random() < 0.5
+          ? 'leapPlunge'
+          : 'pierce'
+        : null;
 
     let victimMesh = null;
     let victimPos = null;
@@ -441,21 +449,22 @@ export class ChessScene {
       }
     }
 
-    // Create glowing sword pierce beam only for Pawn melee pierce
+    // Create glowing sword pierce beam & optional airborne charge orb for Pawn kills
     let pierceBeam = null;
+    let leapChargeOrb = null;
     if (isCapture && pieceType === 'p') {
       pierceBeam = new THREE.Group();
       const core = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.032, 0.012, 1.55, 10),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96 })
+        new THREE.CylinderGeometry(0.036, 0.014, 1.65, 10),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.98 })
       );
       core.rotation.x = Math.PI / 2;
       const aura = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.088, 0.025, 1.65, 12),
+        new THREE.CylinderGeometry(0.095, 0.028, 1.75, 12),
         new THREE.MeshBasicMaterial({
           color: record.piece.color === 'w' ? 0x62d4ff : 0xff3b47,
           transparent: true,
-          opacity: 0.68,
+          opacity: 0.72,
           depthWrite: false,
         })
       );
@@ -463,6 +472,26 @@ export class ChessScene {
       pierceBeam.add(core, aura);
       pierceBeam.visible = false;
       this.vfxGroup.add(pierceBeam);
+
+      if (pawnKillVariant === 'leapPlunge') {
+        leapChargeOrb = new THREE.Group();
+        const orbCore = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 14, 12),
+          new THREE.MeshBasicMaterial({ color: 0xfff5cc, transparent: true, opacity: 0.95 })
+        );
+        const orbHalo = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.20, 1),
+          new THREE.MeshBasicMaterial({
+            color: record.piece.color === 'w' ? 0x52d6ff : 0xff3b47,
+            transparent: true,
+            opacity: 0.75,
+            wireframe: true,
+          })
+        );
+        leapChargeOrb.add(orbCore, orbHalo);
+        leapChargeOrb.visible = false;
+        this.vfxGroup.add(leapChargeOrb);
+      }
     }
 
     // Create flying arrow & bow charge orb for Archer Bishop kill
@@ -491,11 +520,13 @@ export class ChessScene {
       engine,
       pieceType,
       isArcherKill,
+      pawnKillVariant,
       attackerMesh,
       victimMesh,
       victimPos,
       victimSlotPos,
       pierceBeam,
+      leapChargeOrb,
       flyingArrow,
       chargeOrb,
       arrowStartPos: startPos.clone().add(new THREE.Vector3(0, 0.68, 0)),
@@ -576,6 +607,8 @@ export class ChessScene {
     }
 
     if (fx) this.vfxEffects.push(fx);
+    // Red Alert style English kill confirmation voice line!
+    setTimeout(() => unitVoices.speak('kill', pieceType), 180);
   }
 
   _applyWalkPose(mesh, walkPhase, strideAmt = 1.0) {
@@ -657,7 +690,7 @@ export class ChessScene {
     const { attackerMesh, victimMesh, dirVec, sideVec, pieceType } = seq;
     const rig = attackerMesh.userData.rig;
 
-    // Follow camera tracks moving piece, or tracks the flying arrow during Bishop ranged kill!
+    // Follow camera tracks moving piece, flying arrow, or swings to FRONT HERO / VICTIM-BACK angle on Leap Plunge!
     let camAnchor = attackerMesh.position;
     if (seq.phase === 'arrowFlight' && seq.flyingArrow) {
       camAnchor = seq.flyingArrow.position;
@@ -665,24 +698,43 @@ export class ChessScene {
       camAnchor = seq.victimPos;
     }
 
-    const closeCombat = seq.phase === 'windup' || seq.phase === 'attack' || seq.phase === 'archerDraw' || seq.phase === 'arrowHit';
-    const followDist = closeCombat ? 3.0 : 3.7;
-    const followHeight = closeCombat ? 2.15 : 2.65;
-    const sideSign = camAnchor.x > 0 ? -1 : 1;
-    const desiredCamPos = camAnchor
-      .clone()
-      .addScaledVector(dirVec, -followDist * 0.72)
-      .addScaledVector(sideVec, sideSign * followDist * 0.68);
-    desiredCamPos.y = followHeight;
+    let desiredCamPos;
+    let lookFocus;
+    let camLerpSpeed = 4.8;
 
-    const lookFocus =
-      seq.isCapture && seq.victimPos && (seq.phase === 'windup' || seq.phase === 'attack')
-        ? attackerMesh.position.clone().lerp(seq.victimPos, 0.55)
-        : camAnchor.clone();
-    lookFocus.y = 0.58;
+    if ((seq.phase === 'leapWindup' || seq.phase === 'leapPlunge') && seq.victimPos) {
+      // FRONT HERO CAMERA: positioned behind the victim's back, looking directly at the leaping attacker's upper body!
+      const sideSign = seq.victimPos.x > 0 ? -1 : 1;
+      desiredCamPos = seq.victimPos
+        .clone()
+        .addScaledVector(dirVec, 2.25)
+        .addScaledVector(sideVec, sideSign * 0.45);
+      desiredCamPos.y = seq.phase === 'leapWindup' ? 1.62 : 1.38;
 
-    this.camera.position.lerp(desiredCamPos, Math.min(1, dt * 4.8));
-    this.controls.target.lerp(lookFocus, Math.min(1, dt * 6.5));
+      lookFocus = attackerMesh.position.clone().lerp(seq.victimPos, 0.32);
+      lookFocus.y = seq.phase === 'leapWindup' ? 1.32 : 0.72;
+      camLerpSpeed = 7.8;
+    } else {
+      const closeCombat =
+        seq.phase === 'windup' || seq.phase === 'attack' || seq.phase === 'archerDraw' || seq.phase === 'arrowHit';
+      const followDist = closeCombat ? 3.0 : 3.7;
+      const followHeight = closeCombat ? 2.15 : 2.65;
+      const sideSign = camAnchor.x > 0 ? -1 : 1;
+      desiredCamPos = camAnchor
+        .clone()
+        .addScaledVector(dirVec, -followDist * 0.72)
+        .addScaledVector(sideVec, sideSign * followDist * 0.68);
+      desiredCamPos.y = followHeight;
+
+      lookFocus =
+        seq.isCapture && seq.victimPos && (seq.phase === 'windup' || seq.phase === 'attack')
+          ? attackerMesh.position.clone().lerp(seq.victimPos, 0.55)
+          : camAnchor.clone();
+      lookFocus.y = 0.58;
+    }
+
+    this.camera.position.lerp(desiredCamPos, Math.min(1, dt * camLerpSpeed));
+    this.controls.target.lerp(lookFocus, Math.min(1, dt * (camLerpSpeed + 1.5)));
 
     // ===== ARCHER (BISHOP) RANGED ARROW KILL PHASES =====
     if (seq.phase === 'archerDraw') {
@@ -769,10 +821,105 @@ export class ChessScene {
         attackerMesh.position.copy(seq.approachEndPos);
         this._resetPose(attackerMesh);
         seq.phaseElapsed = 0;
-        seq.phase = seq.isCapture && !seq.isArcherKill ? 'windup' : 'finish';
+        if (seq.isCapture && !seq.isArcherKill) {
+          seq.phase = seq.pawnKillVariant === 'leapPlunge' ? 'leapWindup' : 'windup';
+        } else {
+          seq.phase = 'finish';
+        }
         if (!seq.isCapture) {
           chessAudio.playMove();
         }
+      }
+    } else if (seq.phase === 'leapWindup') {
+      // VARIANT B: Soldier leaps high into the air & charges sword overhead while camera swings to front hero view!
+      const p = Math.min(seq.phaseElapsed / 0.66, 1);
+      const lift = Math.sin(p * Math.PI * 0.5);
+      attackerMesh.rotation.y = lerpAngle(attackerMesh.rotation.y, seq.travelYaw, Math.min(1, dt * 16));
+      attackerMesh.position.copy(seq.approachEndPos).addScaledVector(dirVec, lift * 0.16);
+      attackerMesh.position.y = lift * 1.28;
+
+      if (rig?.body) {
+        rig.body.rotation.x = lift * 0.24;
+      }
+      if (rig?.legL) rig.legL.rotation.x = -lift * 0.75;
+      if (rig?.legR) rig.legR.rotation.x = lift * 0.55;
+      if (rig?.rightArm) {
+        rig.rightArm.rotation.x = -lift * 2.55; // Sword raised high overhead charging!
+        rig.rightArm.rotation.z = lift * 0.22;
+      }
+      if (rig?.leftArm) {
+        rig.leftArm.rotation.x = -lift * 0.95;
+      }
+
+      if (seq.leapChargeOrb) {
+        seq.leapChargeOrb.visible = true;
+        const orbPos = attackerMesh.position.clone().addScaledVector(dirVec, -0.05);
+        orbPos.y += 1.28;
+        seq.leapChargeOrb.position.copy(orbPos);
+        seq.leapChargeOrb.rotation.y += dt * 9;
+        seq.leapChargeOrb.rotation.x += dt * 6;
+        seq.leapChargeOrb.scale.setScalar(0.3 + p * 1.15);
+      }
+
+      if (p >= 1) {
+        if (seq.leapChargeOrb) {
+          this.vfxGroup.remove(seq.leapChargeOrb);
+          seq.leapChargeOrb = null;
+        }
+        seq.phaseElapsed = 0;
+        seq.phase = 'leapPlunge';
+      }
+    } else if (seq.phase === 'leapPlunge') {
+      // VARIANT B: Soldier plunges downward from mid-air and drives charged sword deep into victim's body!
+      const p = Math.min(seq.phaseElapsed / 0.64, 1);
+      const dive = Math.min(1, p / 0.26);
+      const easeDive = dive * dive;
+
+      attackerMesh.position.copy(seq.approachEndPos).addScaledVector(dirVec, 0.16 + easeDive * 0.22);
+      attackerMesh.position.y = 1.28 * (1 - easeDive);
+
+      if (rig?.body) {
+        rig.body.rotation.x = 0.24 - easeDive * 0.52;
+      }
+      if (rig?.legL) rig.legL.rotation.x = -0.75 * (1 - easeDive);
+      if (rig?.legR) rig.legR.rotation.x = 0.55 * (1 - easeDive);
+      if (rig?.rightArm) {
+        rig.rightArm.rotation.x = -2.55 + easeDive * 3.55; // Fierce downward plunging stab!
+        rig.rightArm.rotation.z = 0.22 * (1 - easeDive);
+      }
+
+      // Blazing diagonal downward blade beam piercing straight through the victim's body!
+      if (seq.pierceBeam && seq.victimPos) {
+        seq.pierceBeam.visible = p >= 0.20 && p <= 0.88;
+        const beamCenter = seq.victimPos.clone().addScaledVector(dirVec, 0.04);
+        beamCenter.y = 0.54;
+        seq.pierceBeam.position.copy(beamCenter);
+        seq.pierceBeam.rotation.set(0, seq.travelYaw, 0);
+        seq.pierceBeam.rotateX(-0.72); // Angled steeply downward from the plunging soldier!
+        const scaleZ = Math.min(1, (p - 0.18) * 6.0);
+        seq.pierceBeam.scale.set(1.15, 1.15, Math.max(0.05, scaleZ));
+      }
+
+      if (victimMesh && p >= 0.22) {
+        const hitAmt = Math.min(1, (p - 0.22) * 6.5);
+        victimMesh.rotation.x = -hitAmt * 0.52;
+        victimMesh.position.copy(seq.victimPos).addScaledVector(dirVec, hitAmt * 0.14);
+      }
+
+      if (!seq.attackTriggered && p >= 0.22) {
+        seq.attackTriggered = true;
+        this._triggerPieceAttackVFX(seq);
+      }
+
+      if (p >= 1) {
+        if (seq.pierceBeam) {
+          this.vfxGroup.remove(seq.pierceBeam);
+          seq.pierceBeam = null;
+        }
+        attackerMesh.position.y = 0;
+        this._launchVictim(seq);
+        seq.phaseElapsed = 0;
+        seq.phase = 'finish';
       }
     } else if (seq.phase === 'windup') {
       // Distinct per-piece windup before unleashing signature attack!

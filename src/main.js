@@ -2,6 +2,7 @@ import { ChessEngine } from './chess/engine.js';
 import { getBestMove } from './chess/ai.js';
 import { ChessScene } from './scene/ChessScene.js';
 import { chessAudio } from './audio/sound.js';
+import { unitVoices } from './audio/voices.js';
 import { OnlineClient } from './net/online.js';
 
 const UNICODE_PIECES = {
@@ -63,6 +64,20 @@ const moveListEl = document.getElementById('move-list');
 const deltaTurnNumEl = document.getElementById('delta-turn-num');
 const deltaPlyNumEl = document.getElementById('delta-ply-num');
 const deltaSideBadgeEl = document.getElementById('delta-side-badge');
+const voiceToastEl = document.getElementById('voice-toast');
+const voiceUnitEl = document.getElementById('voice-unit');
+const voiceQuoteEl = document.getElementById('voice-quote');
+
+let voiceToastTimer = null;
+unitVoices.onSubtitle = (unitLabel, text) => {
+  voiceUnitEl.textContent = unitLabel;
+  voiceQuoteEl.textContent = `"${text}"`;
+  voiceToastEl.classList.remove('hidden');
+  if (voiceToastTimer) clearTimeout(voiceToastTimer);
+  voiceToastTimer = setTimeout(() => {
+    voiceToastEl.classList.add('hidden');
+  }, 2600);
+};
 
 const promoModal = document.getElementById('promotion-modal');
 const gameoverModal = document.getElementById('gameover-modal');
@@ -216,6 +231,7 @@ function handleSquareClick(row, col) {
     legalMovesForSelected = engine.getLegalMovesForSquare(row, col);
     scene.setSelection(selectedSquare, legalMovesForSelected, piece);
     chessAudio.playSelect();
+    unitVoices.speak('select', piece.type, piece.id);
   } else {
     clearSelection();
   }
@@ -242,6 +258,13 @@ function executeMove(move, broadcast = true) {
 
   const record = engine.makeMove(move);
 
+  // Red Alert style English order confirmation / attack cry!
+  if (record.captured) {
+    unitVoices.speak('attack', record.piece.type);
+  } else {
+    unitVoices.speak('move', record.piece.type);
+  }
+
   if (broadcast && gameMode === 'online') {
     onlineClient.sendMove(move);
   }
@@ -253,6 +276,7 @@ function executeMove(move, broadcast = true) {
     const status = engine.getGameStatus();
     if (status.inCheck) {
       chessAudio.playCheck();
+      unitVoices.speak('check', 'k');
     } else if (record.isCastle) {
       chessAudio.playCastle();
     }
@@ -533,6 +557,8 @@ btnMenu.addEventListener('click', returnToStartMenu);
 
 btnSound.addEventListener('click', () => {
   chessAudio.enabled = !chessAudio.enabled;
+  unitVoices.enabled = chessAudio.enabled;
+  if (!unitVoices.enabled) unitVoices.stop();
   btnSound.textContent = chessAudio.enabled ? '🔊' : '🔇';
 });
 
