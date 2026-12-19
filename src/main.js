@@ -59,7 +59,6 @@ const modeSubtitle = document.getElementById('mode-subtitle');
 const startOpsBtn = document.getElementById('start-ops-btn');
 const startOpsDot = document.getElementById('start-ops-dot');
 const startOpsMini = document.getElementById('start-ops-mini');
-const btnOpenOps = document.getElementById('btn-open-ops');
 const opsModal = document.getElementById('ops-modal');
 const opsLiveDot = document.getElementById('ops-live-dot');
 const opsLiveStatus = document.getElementById('ops-live-status');
@@ -1410,7 +1409,6 @@ function closeOpsModal() {
 }
 
 startOpsBtn?.addEventListener('click', openOpsModal);
-btnOpenOps?.addEventListener('click', openOpsModal);
 btnOpsClose?.addEventListener('click', closeOpsModal);
 btnOpsRefresh?.addEventListener('click', () => {
   fetchOpsStats();
