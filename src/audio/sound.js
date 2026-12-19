@@ -3,7 +3,79 @@
 class ChessAudio {
   constructor() {
     this.enabled = true;
+    this.ambienceEnabled = false;
+    this.ambienceNodes = null;
     this.ctx = null;
+  }
+
+  /**
+   * Subtle medieval candlelit hall ambience (warm hearth fire crackle + low soft medieval drone)
+   */
+  setAmbience(on) {
+    this.ambienceEnabled = on;
+    if (!on || !this.enabled) {
+      if (this.ambienceNodes) {
+        try {
+          this.ambienceNodes.master.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.15);
+          const old = this.ambienceNodes;
+          setTimeout(() => {
+            old.sources.forEach((s) => { try { s.stop(); } catch {} });
+          }, 450);
+        } catch {}
+        this.ambienceNodes = null;
+      }
+      return;
+    }
+
+    const ctx = this._ensureCtx();
+    if (!ctx || this.ambienceNodes) return;
+
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.linearRampToValueAtTime(0.08, ctx.currentTime + 1.2);
+    master.connect(ctx.destination);
+
+    // 1. Soft hearth fire rumble & crackle loop (3s procedural buffer)
+    const len = ctx.sampleRate * 3;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.03 * white) / 1.03; // warm brown-noise hearth rumble
+      const crackle = Math.random() < 0.0006 ? (Math.random() * 2 - 1) * 0.55 : 0;
+      data[i] = last * 2.2 + crackle;
+    }
+    const fireSrc = ctx.createBufferSource();
+    fireSrc.buffer = buf;
+    fireSrc.loop = true;
+    const fireFlt = ctx.createBiquadFilter();
+    fireFlt.type = 'lowpass';
+    fireFlt.frequency.value = 620;
+    fireSrc.connect(fireFlt);
+    fireFlt.connect(master);
+    fireSrc.start();
+
+    // 2. Ultra-subtle warm medieval fifth drone (D2 + A2)
+    const drone1 = ctx.createOscillator();
+    const drone2 = ctx.createOscillator();
+    const dGain = ctx.createGain();
+    drone1.type = 'sine';
+    drone2.type = 'triangle';
+    drone1.frequency.value = 73.42; // D2
+    drone2.frequency.value = 110.0; // A2
+    dGain.gain.value = 0.22;
+    const dFlt = ctx.createBiquadFilter();
+    dFlt.type = 'lowpass';
+    dFlt.frequency.value = 260;
+    drone1.connect(dFlt);
+    drone2.connect(dFlt);
+    dFlt.connect(dGain);
+    dGain.connect(master);
+    drone1.start();
+    drone2.start();
+
+    this.ambienceNodes = { master, sources: [fireSrc, drone1, drone2] };
   }
 
   _ensureCtx() {

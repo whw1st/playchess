@@ -373,5 +373,87 @@ export function buildChessBoard() {
   tabletop.receiveShadow = true;
   boardGroup.add(tabletop);
 
-  return { boardGroup, tileMeshes };
+  // 9. Medieval Tabletop Atmosphere Props: Two Flickering Antique Brass Candlesticks + Parchment Scroll
+  const candleLights = [];
+  const candleFlames = [];
+  const waxMat = new THREE.MeshStandardMaterial({ color: 0xf2ead8, roughness: 0.78, metalness: 0.02 });
+  const flameOuterMat = new THREE.MeshBasicMaterial({ color: 0xffae38 });
+  const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
+
+  const holderProfile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.46, 0.0),
+    new THREE.Vector2(0.44, 0.06),
+    new THREE.Vector2(0.22, 0.14),
+    new THREE.Vector2(0.11, 0.32),
+    new THREE.Vector2(0.16, 0.44),
+    new THREE.Vector2(0.09, 0.62),
+    new THREE.Vector2(0.32, 0.72),
+    new THREE.Vector2(0.34, 0.77),
+    new THREE.Vector2(0.18, 0.75),
+    new THREE.Vector2(0.0, 0.75),
+  ];
+  const holderGeom = new THREE.LatheGeometry(holderProfile, 24);
+
+  const candlePositions = [
+    { x: -6.15, z: -5.65, height: 1.05 },
+    { x: 6.15, z: 5.65, height: 0.88 },
+  ];
+
+  candlePositions.forEach((cp, idx) => {
+    const cGroup = new THREE.Group();
+    cGroup.position.set(cp.x, -0.88, cp.z);
+
+    const holder = new THREE.Mesh(holderGeom, darkBrassMat);
+    holder.castShadow = true;
+    holder.receiveShadow = true;
+    cGroup.add(holder);
+
+    const wax = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.14, cp.height, 18), waxMat);
+    wax.position.y = 0.74 + cp.height / 2;
+    wax.castShadow = true;
+    wax.receiveShadow = true;
+    cGroup.add(wax);
+
+    // Glowing teardrop candle flame (catches UnrealBloom nicely!)
+    const flameGroup = new THREE.Group();
+    flameGroup.position.y = 0.76 + cp.height + 0.12;
+
+    const outerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.24, 12), flameOuterMat);
+    const coreFlame = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), flameCoreMat);
+    coreFlame.position.y = -0.04;
+    flameGroup.add(outerFlame, coreFlame);
+    flameGroup.userData.phase = idx * 2.7;
+    cGroup.add(flameGroup);
+    candleFlames.push(flameGroup);
+
+    // Warm flickering candlelight PointLight
+    const light = new THREE.PointLight(0xff9d42, 3.2, 13.5, 1.6);
+    light.position.set(cp.x, -0.88 + 0.76 + cp.height + 0.26, cp.z);
+    light.userData.baseIntensity = 3.2;
+    light.userData.phase = idx * 3.1;
+    boardGroup.add(light);
+    candleLights.push(light);
+
+    boardGroup.add(cGroup);
+  });
+
+  // Rolled Medieval Parchment Scroll with Crimson Wax Seal on the tabletop
+  const scrollGroup = new THREE.Group();
+  scrollGroup.position.set(-6.45, -0.80, 4.95);
+  scrollGroup.rotation.y = 0.52;
+  const parchmentMat = new THREE.MeshStandardMaterial({ color: 0xdec99e, roughness: 0.88, metalness: 0.0 });
+  const scrollBody = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.45, 16), parchmentMat);
+  scrollBody.rotation.z = Math.PI / 2;
+  scrollBody.castShadow = true;
+  scrollBody.receiveShadow = true;
+  const ribbonMat = new THREE.MeshStandardMaterial({ color: 0x8f1d24, roughness: 0.72 });
+  const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.118, 0.11, 16), ribbonMat);
+  ribbon.rotation.z = Math.PI / 2;
+  const seal = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.035, 14), ribbonMat);
+  seal.position.set(0, 0.115, 0.03);
+  scrollGroup.add(scrollBody, ribbon, seal);
+  boardGroup.add(scrollGroup);
+
+  return { boardGroup, tileMeshes, candleLights, candleFlames };
 }

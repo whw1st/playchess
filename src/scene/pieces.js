@@ -9,6 +9,31 @@ function enableShadows(obj) {
   });
 }
 
+let _contactShadowMat = null;
+function getContactShadowMaterial() {
+  if (_contactShadowMat) return _contactShadowMat;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 6, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.56)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.24)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  _contactShadowMat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+  });
+  return _contactShadowMat;
+}
+
+const CONTACT_SHADOW_GEOM = new THREE.PlaneGeometry(0.76, 0.76);
+
 /**
  * Procedural historical European Ermine Fur texture (white winter fur with black stoat tail spots)
  */
@@ -1485,6 +1510,13 @@ export function createChessPieceMesh(type, color, materials) {
   const baseYaw = color === 'b' ? Math.PI : 0;
   group.rotation.y = baseYaw;
 
+  // Soft grounded contact AO shadow directly under each pedestal-free character
+  const aoDisc = new THREE.Mesh(CONTACT_SHADOW_GEOM, getContactShadowMaterial());
+  aoDisc.rotation.x = -Math.PI / 2;
+  aoDisc.position.y = 0.003;
+  aoDisc.userData.isContactShadow = true;
+  group.add(aoDisc);
+
   group.userData = {
     ...group.userData,
     isPiece: true,
@@ -1530,7 +1562,12 @@ export function createGhostPieceMesh(type, color, materials, isLegal) {
   });
 
   const extraWireframes = [];
+  const toRemove = [];
   ghost.traverse((child) => {
+    if (child.userData?.isContactShadow) {
+      toRemove.push(child);
+      return;
+    }
     if (child.isMesh) {
       child.castShadow = false;
       child.receiveShadow = false;
@@ -1547,6 +1584,9 @@ export function createGhostPieceMesh(type, color, materials, isLegal) {
     }
   });
 
+  for (const r of toRemove) {
+    if (r.parent) r.parent.remove(r);
+  }
   for (const { parent, wire } of extraWireframes) {
     if (parent) parent.add(wire);
   }

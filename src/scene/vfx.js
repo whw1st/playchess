@@ -513,3 +513,69 @@ function updateParticleList(particles, dt, p, gravity) {
     pt.mesh.material.opacity = 1 - p;
   }
 }
+
+/**
+ * PAWN PROMOTION: Golden Ascending Holy Pillar + Spinning Halo + Rising Gold Sparks
+ */
+export function createPromotionVFX(vfxGroup, pos) {
+  const fx = new THREE.Group();
+  fx.position.set(pos.x, 0.03, pos.z);
+  vfxGroup.add(fx);
+
+  const pillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.36, 0.44, 6.2, 24, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xffd564,
+      transparent: true,
+      opacity: 0.75,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  pillar.position.y = 3.1;
+
+  const halo1 = new THREE.Mesh(
+    new THREE.TorusGeometry(0.46, 0.032, 10, 32),
+    new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.95, depthWrite: false })
+  );
+  halo1.rotation.x = Math.PI / 2;
+
+  const halo2 = new THREE.Mesh(
+    new THREE.TorusGeometry(0.34, 0.025, 10, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffca3a, transparent: true, opacity: 0.9, depthWrite: false })
+  );
+  halo2.rotation.x = Math.PI / 2;
+
+  fx.add(pillar, halo1, halo2);
+
+  const particles = makeParticles(
+    fx,
+    40,
+    () => {
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.14 + Math.random() * 0.34;
+      return new THREE.Vector3(Math.cos(a) * r, 0.1 + Math.random() * 0.6, Math.sin(a) * r);
+    },
+    () => new THREE.Vector3((Math.random() - 0.5) * 0.9, 2.2 + Math.random() * 2.4, (Math.random() - 0.5) * 0.9),
+    (i) => (i % 2 === 0 ? 0xffe066 : 0xffffff),
+    new THREE.OctahedronGeometry(0.052, 0)
+  );
+
+  return {
+    group: fx,
+    elapsed: 0,
+    duration: 1.35,
+    update(dt, p) {
+      const fade = p < 0.2 ? p / 0.2 : 1 - (p - 0.2) / 0.8;
+      pillar.material.opacity = Math.max(0, fade * 0.72);
+      pillar.scale.set(1 + p * 0.35, 1, 1 + p * 0.35);
+      halo1.position.y = p * 2.4;
+      halo1.rotation.z += dt * 4;
+      halo1.material.opacity = Math.max(0, (1 - p) * 0.95);
+      halo2.position.y = Math.max(0, (p - 0.15) * 2.6);
+      halo2.rotation.z -= dt * 5;
+      halo2.material.opacity = Math.max(0, (1 - p) * 0.9);
+      updateParticleList(particles, dt, p, 0.4);
+    },
+  };
+}

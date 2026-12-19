@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildChessBoard, squareToWorld } from './board.js';
 import { createPieceMaterials, createChessPieceMesh, createGhostPieceMesh } from './pieces.js';
 import {
@@ -12,6 +16,7 @@ import {
   createChariotBlastVFX,
   createQueenArcaneVFX,
   createKingThunderVFX,
+  createPromotionVFX,
 } from './vfx.js';
 import { chessAudio } from '../audio/sound.js';
 import { unitVoices } from '../audio/voices.js';
@@ -33,7 +38,13 @@ export class ChessScene {
     this.launchAnims = []; // defeated piece tumbling off the board
     this.vfxEffects = [];
     this.cameraAnim = null;
-    this.menuOrbitActive = true; // slow cinematic orbit while start menu is open
+    this.menuOrbitActive = true;
+    this.cinematicCamEnabled = true;
+
+    // Hitstop + Slow-Mo for visceral kill impact
+    this.hitstopTimer = 0;
+    this.slowMoTimer = 0;
+    this.checkmateAnim = null;
 
     this.shakeTime = 0;
     this.shakeIntensity = 0;
@@ -41,6 +52,7 @@ export class ChessScene {
     this.selectedSquare = null;
     this.selectedPiece = null;
     this.legalTargetSet = new Set();
+    this.ghostCache = new Map(); // cached ghost meshes (zero WebGL memory leak!)
     this.ghostLegal = null;
     this.ghostIllegal = null;
     this.hoveredSquare = null;
@@ -49,7 +61,9 @@ export class ChessScene {
 
     this._initRenderer();
     this._initSceneAndLights();
+    this._initPostProcessing();
     this._initBoardAndIndicators();
+    this._initDustMotes();
     this._initInteraction();
     this._startLoop();
   }
@@ -85,8 +99,48 @@ export class ChessScene {
       this.camera.aspect = nw / nh;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(nw, nh);
+      if (this.composer) {
+        this.composer.setSize(nw, nh);
+      }
     };
     window.addEventListener('resize', this._onResize);
+  }
+
+  _initPostProcessing() {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    // High-threshold selective bloom so sword beams, arrows, lightning, and candle flames glow cinematically
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.42, 0.36, 0.86);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
+  }
+
+  _initDustMotes() {
+    const count = 90;
+    const positions = new Float32Array(count * 3);
+    this.dustBase = [];
+    for (let i = 0; i < count; i++) {
+      const x = (Math.random() - 0.5) * 14;
+      const y = 0.2 + Math.random() * 5.2;
+      const z = (Math.random() - 0.5) * 14;
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = z;
+      this.dustBase.push({ x, y, z, phase: Math.random() * Math.PI * 2, speed: 0.25 + Math.random() * 0.45 });
+    }
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0xffdf9e,
+      size: 0.055,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+    this.dustMotes = new THREE.Points(geom, mat);
+    this.scene.add(this.dustMotes);
   }
 
   _initSceneAndLights() {
@@ -129,9 +183,11 @@ export class ChessScene {
   }
 
   _initBoardAndIndicators() {
-    const { boardGroup, tileMeshes } = buildChessBoard();
+    const { boardGroup, tileMeshes, candleLights, candleFlames } = buildChessBoard();
     this.scene.add(boardGroup);
     this.tileMeshes = tileMeshes;
+    this.candleLights = candleLights || [];
+    this.candleFlames = candleFlames || [];
 
     this.pieceMaterials = createPieceMaterials();
     this.piecesGroup = new THREE.Group();
@@ -282,7 +338,40 @@ export class ChessScene {
   setMenuMode(active) {
     this.menuOrbitActive = active;
     if (!active) {
+      this.checkmateAnim = null;
       this.setCameraPreset('white');
+    }
+  }
+
+  setCinematicCam(enabled) {
+    this.cinematicCamEnabled = enabled;
+  }
+
+  triggerPromotionEffect(square) {
+    const { x, z } = squareToWorld(square.row, square.col);
+    const fx = createPromotionVFX(this.vfxGroup, new THREE.Vector3(x, 0, z));
+    this.vfxEffects.push(fx);
+    chessAudio.playArcaneBeam();
+  }
+
+  triggerCheckmateFinale(loserKingSquare) {
+    if (!loserKingSquare) return;
+    let kingMesh = null;
+    this.pieceMeshes.forEach((mesh) => {
+      if (
+        mesh.userData.onBoard &&
+        mesh.userData.row === loserKingSquare.row &&
+        mesh.userData.col === loserKingSquare.col
+      ) {
+        kingMesh = mesh;
+      }
+    });
+    if (kingMesh) {
+      this.checkmateAnim = {
+        kingMesh,
+        elapsed: 0,
+        duration: 1.1,
+      };
     }
   }
 
@@ -315,13 +404,25 @@ export class ChessScene {
 
   _clearGhostMeshes() {
     if (this.ghostLegal) {
-      this.ghostGroup.remove(this.ghostLegal);
+      this.ghostLegal.visible = false;
       this.ghostLegal = null;
     }
     if (this.ghostIllegal) {
-      this.ghostGroup.remove(this.ghostIllegal);
+      this.ghostIllegal.visible = false;
       this.ghostIllegal = null;
     }
+  }
+
+  _getOrCreateGhost(type, color, isLegal) {
+    const key = `${type}_${color}_${isLegal ? 'ok' : 'no'}`;
+    if (this.ghostCache.has(key)) {
+      return this.ghostCache.get(key);
+    }
+    const mesh = createGhostPieceMesh(type, color, this.pieceMaterials, isLegal);
+    mesh.visible = false;
+    this.ghostGroup.add(mesh);
+    this.ghostCache.set(key, mesh);
+    return mesh;
   }
 
   _updateGhostPreview(sq) {
@@ -607,7 +708,10 @@ export class ChessScene {
     }
 
     if (fx) this.vfxEffects.push(fx);
-    // Red Alert style English kill confirmation voice line!
+    // Visceral AAA Hitstop (75ms freeze) + brief Slow-Mo burst on kill impact!
+    this.hitstopTimer = 0.075;
+    this.slowMoTimer = 0.28;
+    // Red Alert style English kill confirmation voice line (or Horse battle neigh)!
     setTimeout(() => unitVoices.speak('kill', pieceType), 180);
   }
 
@@ -690,51 +794,52 @@ export class ChessScene {
     const { attackerMesh, victimMesh, dirVec, sideVec, pieceType } = seq;
     const rig = attackerMesh.userData.rig;
 
-    // Follow camera tracks moving piece, flying arrow, or swings to FRONT HERO / VICTIM-BACK angle on Leap Plunge!
-    let camAnchor = attackerMesh.position;
-    if (seq.phase === 'arrowFlight' && seq.flyingArrow) {
-      camAnchor = seq.flyingArrow.position;
-    } else if (seq.phase === 'arrowHit' && seq.victimPos) {
-      camAnchor = seq.victimPos;
+    if (this.cinematicCamEnabled) {
+      // Follow camera tracks moving piece, flying arrow, or swings to FRONT HERO / VICTIM-BACK angle on Leap Plunge!
+      let camAnchor = attackerMesh.position;
+      if (seq.phase === 'arrowFlight' && seq.flyingArrow) {
+        camAnchor = seq.flyingArrow.position;
+      } else if (seq.phase === 'arrowHit' && seq.victimPos) {
+        camAnchor = seq.victimPos;
+      }
+
+      let desiredCamPos;
+      let lookFocus;
+      let camLerpSpeed = 4.8;
+
+      if ((seq.phase === 'leapWindup' || seq.phase === 'leapPlunge') && seq.victimPos) {
+        const sideSign = seq.victimPos.x > 0 ? -1 : 1;
+        desiredCamPos = seq.victimPos
+          .clone()
+          .addScaledVector(dirVec, 2.25)
+          .addScaledVector(sideVec, sideSign * 0.45);
+        desiredCamPos.y = seq.phase === 'leapWindup' ? 1.62 : 1.38;
+
+        lookFocus = attackerMesh.position.clone().lerp(seq.victimPos, 0.32);
+        lookFocus.y = seq.phase === 'leapWindup' ? 1.32 : 0.72;
+        camLerpSpeed = 7.8;
+      } else {
+        const closeCombat =
+          seq.phase === 'windup' || seq.phase === 'attack' || seq.phase === 'archerDraw' || seq.phase === 'arrowHit';
+        const followDist = closeCombat ? 3.0 : 3.7;
+        const followHeight = closeCombat ? 2.15 : 2.65;
+        const sideSign = camAnchor.x > 0 ? -1 : 1;
+        desiredCamPos = camAnchor
+          .clone()
+          .addScaledVector(dirVec, -followDist * 0.72)
+          .addScaledVector(sideVec, sideSign * followDist * 0.68);
+        desiredCamPos.y = followHeight;
+
+        lookFocus =
+          seq.isCapture && seq.victimPos && (seq.phase === 'windup' || seq.phase === 'attack')
+            ? attackerMesh.position.clone().lerp(seq.victimPos, 0.55)
+            : camAnchor.clone();
+        lookFocus.y = 0.58;
+      }
+
+      this.camera.position.lerp(desiredCamPos, Math.min(1, dt * camLerpSpeed));
+      this.controls.target.lerp(lookFocus, Math.min(1, dt * (camLerpSpeed + 1.5)));
     }
-
-    let desiredCamPos;
-    let lookFocus;
-    let camLerpSpeed = 4.8;
-
-    if ((seq.phase === 'leapWindup' || seq.phase === 'leapPlunge') && seq.victimPos) {
-      // FRONT HERO CAMERA: positioned behind the victim's back, looking directly at the leaping attacker's upper body!
-      const sideSign = seq.victimPos.x > 0 ? -1 : 1;
-      desiredCamPos = seq.victimPos
-        .clone()
-        .addScaledVector(dirVec, 2.25)
-        .addScaledVector(sideVec, sideSign * 0.45);
-      desiredCamPos.y = seq.phase === 'leapWindup' ? 1.62 : 1.38;
-
-      lookFocus = attackerMesh.position.clone().lerp(seq.victimPos, 0.32);
-      lookFocus.y = seq.phase === 'leapWindup' ? 1.32 : 0.72;
-      camLerpSpeed = 7.8;
-    } else {
-      const closeCombat =
-        seq.phase === 'windup' || seq.phase === 'attack' || seq.phase === 'archerDraw' || seq.phase === 'arrowHit';
-      const followDist = closeCombat ? 3.0 : 3.7;
-      const followHeight = closeCombat ? 2.15 : 2.65;
-      const sideSign = camAnchor.x > 0 ? -1 : 1;
-      desiredCamPos = camAnchor
-        .clone()
-        .addScaledVector(dirVec, -followDist * 0.72)
-        .addScaledVector(sideVec, sideSign * followDist * 0.68);
-      desiredCamPos.y = followHeight;
-
-      lookFocus =
-        seq.isCapture && seq.victimPos && (seq.phase === 'windup' || seq.phase === 'attack')
-          ? attackerMesh.position.clone().lerp(seq.victimPos, 0.55)
-          : camAnchor.clone();
-      lookFocus.y = 0.58;
-    }
-
-    this.camera.position.lerp(desiredCamPos, Math.min(1, dt * camLerpSpeed));
-    this.controls.target.lerp(lookFocus, Math.min(1, dt * (camLerpSpeed + 1.5)));
 
     // ===== ARCHER (BISHOP) RANGED ARROW KILL PHASES =====
     if (seq.phase === 'archerDraw') {
@@ -810,15 +915,29 @@ export class ChessScene {
       attackerMesh.rotation.y = lerpAngle(attackerMesh.rotation.y, seq.travelYaw, Math.min(1, dt * 11));
       attackerMesh.position.lerpVectors(seq.startPos, seq.approachEndPos, p);
 
-      this._applyWalkPose(attackerMesh, seq.phaseElapsed * 10.5, 1.0);
-      seq.footstepTimer += dt;
-      if (seq.footstepTimer >= 0.27) {
-        seq.footstepTimer = 0;
-        chessAudio.playFootstep();
+      if (pieceType === 'n') {
+        // Warhorse graceful vaulting leap over obstacles (no clipping through intervening pieces!)
+        const arc = Math.sin(p * Math.PI);
+        attackerMesh.position.y = arc * 1.18;
+        if (rig?.horseBody) {
+          rig.horseBody.rotation.x = Math.cos(p * Math.PI) * 0.30;
+        }
+        if (rig?.legFL) rig.legFL.rotation.x = -arc * 0.85;
+        if (rig?.legFR) rig.legFR.rotation.x = -arc * 0.95;
+        if (rig?.legBL) rig.legBL.rotation.x = arc * 0.55;
+        if (rig?.legBR) rig.legBR.rotation.x = arc * 0.55;
+      } else {
+        this._applyWalkPose(attackerMesh, seq.phaseElapsed * 10.5, 1.0);
+        seq.footstepTimer += dt;
+        if (seq.footstepTimer >= 0.27) {
+          seq.footstepTimer = 0;
+          chessAudio.playFootstep();
+        }
       }
 
       if (p >= 1) {
         attackerMesh.position.copy(seq.approachEndPos);
+        attackerMesh.position.y = 0;
         this._resetPose(attackerMesh);
         seq.phaseElapsed = 0;
         if (seq.isCapture && !seq.isArcherKill) {
@@ -1019,14 +1138,16 @@ export class ChessScene {
         attackerMesh.position.copy(seq.endPos);
         attackerMesh.rotation.y = attackerMesh.userData.baseYaw;
 
-        this.cameraAnim = {
-          startPos: this.camera.position.clone(),
-          endPos: seq.savedCamPos,
-          startTarget: this.controls.target.clone(),
-          endTarget: seq.savedCamTarget,
-          elapsed: 0,
-          duration: 0.65,
-        };
+        if (this.cinematicCamEnabled) {
+          this.cameraAnim = {
+            startPos: this.camera.position.clone(),
+            endPos: seq.savedCamPos,
+            startTarget: this.controls.target.clone(),
+            endTarget: seq.savedCamTarget,
+            elapsed: 0,
+            duration: 0.65,
+          };
+        }
 
         const doneCb = seq.onComplete;
         const eng = seq.engine;
@@ -1139,13 +1260,8 @@ export class ChessScene {
     this.selectionHighlight.visible = true;
 
     if (piece) {
-      this.ghostLegal = createGhostPieceMesh(piece.type, piece.color, this.pieceMaterials, true);
-      this.ghostLegal.visible = false;
-      this.ghostGroup.add(this.ghostLegal);
-
-      this.ghostIllegal = createGhostPieceMesh(piece.type, piece.color, this.pieceMaterials, false);
-      this.ghostIllegal.visible = false;
-      this.ghostGroup.add(this.ghostIllegal);
+      this.ghostLegal = this._getOrCreateGhost(piece.type, piece.color, true);
+      this.ghostIllegal = this._getOrCreateGhost(piece.type, piece.color, false);
     }
 
     for (const move of legalMoves) {
@@ -1317,8 +1433,46 @@ export class ChessScene {
   _startLoop() {
     const tick = () => {
       requestAnimationFrame(tick);
-      const dt = Math.min(this.clock.getDelta(), 0.05);
+      const rawDt = Math.min(this.clock.getDelta(), 0.05);
       const t = this.clock.elapsedTime;
+
+      // Hitstop freeze-frame + brief slow-motion on kill impact
+      let simDt = rawDt;
+      if (this.hitstopTimer > 0) {
+        this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
+        simDt = 0;
+      } else if (this.slowMoTimer > 0) {
+        this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
+        simDt = rawDt * 0.26;
+      }
+
+      // Live flickering medieval candlelight + drifting golden dust motes
+      for (const light of this.candleLights) {
+        const ph = light.userData.phase || 0;
+        light.intensity =
+          light.userData.baseIntensity +
+          Math.sin(t * 7.3 + ph) * 0.35 +
+          Math.sin(t * 17.1 + ph * 2) * 0.18;
+      }
+      for (const flame of this.candleFlames) {
+        const ph = flame.userData.phase || 0;
+        const s = 1 + Math.sin(t * 9.5 + ph) * 0.09;
+        flame.scale.set(s, 1 + Math.sin(t * 13.0 + ph) * 0.14, s);
+        flame.rotation.z = Math.sin(t * 6.2 + ph) * 0.08;
+      }
+      if (this.dustMotes) {
+        const pos = this.dustMotes.geometry.attributes.position;
+        for (let i = 0; i < this.dustBase.length; i++) {
+          const b = this.dustBase[i];
+          pos.setXYZ(
+            i,
+            b.x + Math.sin(t * b.speed + b.phase) * 0.35,
+            b.y + Math.sin(t * b.speed * 0.7 + b.phase) * 0.22,
+            b.z + Math.cos(t * b.speed * 0.8 + b.phase) * 0.35
+          );
+        }
+        pos.needsUpdate = true;
+      }
 
       // Start screen slow atmospheric camera orbit
       if (this.menuOrbitActive) {
@@ -1327,18 +1481,28 @@ export class ChessScene {
         this.controls.target.set(0, -0.1, 0);
       }
 
-      // Active cinematic walk / sword-pierce kill sequence
-      if (this.activeSequence) {
-        this._updateActiveSequence(dt);
+      // Active cinematic walk / attack sequence (affected by hitstop & slow-mo!)
+      if (this.activeSequence && simDt > 0) {
+        this._updateActiveSequence(simDt);
+      }
+
+      // Checkmate defeated King topple finale
+      if (this.checkmateAnim) {
+        const ca = this.checkmateAnim;
+        ca.elapsed = Math.min(ca.elapsed + rawDt, ca.duration);
+        const p = ca.elapsed / ca.duration;
+        const ease = 1 - Math.pow(1 - p, 3);
+        ca.kingMesh.rotation.z = ease * (Math.PI * 0.44);
+        ca.kingMesh.position.y = ease * 0.14;
       }
 
       // Castling rook simultaneous roll
       for (let i = this.extraWalks.length - 1; i >= 0; i--) {
         const w = this.extraWalks[i];
-        w.elapsed += dt;
+        w.elapsed += simDt;
         const p = Math.min(w.elapsed / w.duration, 1);
         w.mesh.position.lerpVectors(w.startPos, w.endPos, p);
-        w.mesh.rotation.y = lerpAngle(w.mesh.rotation.y, w.travelYaw, Math.min(1, dt * 10));
+        w.mesh.rotation.y = lerpAngle(w.mesh.rotation.y, w.travelYaw, Math.min(1, simDt * 10));
         this._applyWalkPose(w.mesh, w.elapsed * 10, 1.0);
         if (p >= 1) {
           w.mesh.position.copy(w.endPos);
@@ -1351,7 +1515,7 @@ export class ChessScene {
       // Defeated victims tumbling & flying off the board!
       for (let i = this.launchAnims.length - 1; i >= 0; i--) {
         const a = this.launchAnims[i];
-        a.elapsed += dt;
+        a.elapsed += simDt;
         const raw = Math.min(a.elapsed / a.duration, 1);
         const ease = 1 - Math.pow(1 - raw, 2.2);
         a.mesh.position.lerpVectors(a.startPos, a.targetPos, ease);
@@ -1366,11 +1530,11 @@ export class ChessScene {
       }
 
       this._updateIdleAnimations(t);
-      this._updateVfx(dt);
+      if (simDt > 0) this._updateVfx(simDt);
 
       if (this.cameraAnim && !this.activeSequence && !this.menuOrbitActive) {
         const c = this.cameraAnim;
-        c.elapsed += dt;
+        c.elapsed += rawDt;
         const raw = Math.min(c.elapsed / c.duration, 1);
         const ease = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
         this.camera.position.lerpVectors(c.startPos, c.endPos, ease);
@@ -1391,13 +1555,17 @@ export class ChessScene {
       this.controls.update();
 
       if (this.shakeTime > 0) {
-        this.shakeTime = Math.max(0, this.shakeTime - dt);
+        this.shakeTime = Math.max(0, this.shakeTime - rawDt);
         const s = (this.shakeTime / 0.28) * this.shakeIntensity;
         this.camera.position.x += (Math.random() - 0.5) * s;
         this.camera.position.y += (Math.random() - 0.5) * s;
       }
 
-      this.renderer.render(this.scene, this.camera);
+      if (this.composer) {
+        this.composer.render();
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
     };
     tick();
   }

@@ -54,7 +54,9 @@ const turnDot = document.getElementById('turn-dot');
 const statusText = document.getElementById('status-text');
 const difficultySelect = document.getElementById('difficulty-select');
 const btnMenu = document.getElementById('btn-menu');
+const btnAmbience = document.getElementById('btn-ambience');
 const btnSound = document.getElementById('btn-sound');
+const btnCinematic = document.getElementById('btn-cinematic');
 const btnUndo = document.getElementById('btn-undo');
 const btnRestart = document.getElementById('btn-restart');
 const capturedByWhiteEl = document.getElementById('captured-by-white');
@@ -258,10 +260,11 @@ function executeMove(move, broadcast = true) {
 
   const record = engine.makeMove(move);
 
-  // Red Alert style English order confirmation / attack cry!
+  // Separate Player vs AI voice lines: AI only speaks battle cries on capture, not player movement acks
+  const isAiMove = gameMode === 'pve' && record.piece.color === 'b';
   if (record.captured) {
     unitVoices.speak('attack', record.piece.type);
-  } else {
+  } else if (!isAiMove) {
     unitVoices.speak('move', record.piece.type);
   }
 
@@ -273,6 +276,10 @@ function executeMove(move, broadcast = true) {
 
   scene.playMoveSequence(record, engine, () => {
     isAnimatingMove = false;
+    if (record.promotion) {
+      scene.triggerPromotionEffect(record.to);
+    }
+
     const status = engine.getGameStatus();
     if (status.inCheck) {
       chessAudio.playCheck();
@@ -284,7 +291,10 @@ function executeMove(move, broadcast = true) {
     updateUI();
 
     if (status.over) {
-      showGameOver(status);
+      if (status.result === 'checkmate') {
+        scene.triggerCheckmateFinale(engine.findKing(engine.turn));
+      }
+      setTimeout(() => showGameOver(status), status.result === 'checkmate' ? 950 : 120);
       return;
     }
 
@@ -555,11 +565,29 @@ difficultySelect.addEventListener('change', () => {
 
 btnMenu.addEventListener('click', returnToStartMenu);
 
+btnAmbience.addEventListener('click', () => {
+  const next = !chessAudio.ambienceEnabled;
+  chessAudio.setAmbience(next);
+  btnAmbience.classList.toggle('active', next);
+});
+
 btnSound.addEventListener('click', () => {
   chessAudio.enabled = !chessAudio.enabled;
   unitVoices.enabled = chessAudio.enabled;
-  if (!unitVoices.enabled) unitVoices.stop();
+  if (!chessAudio.enabled) {
+    unitVoices.stop();
+    chessAudio.setAmbience(false);
+    btnAmbience.classList.remove('active');
+  }
   btnSound.textContent = chessAudio.enabled ? '🔊' : '🔇';
+});
+
+let cinematicOn = true;
+btnCinematic.addEventListener('click', () => {
+  cinematicOn = !cinematicOn;
+  scene.setCinematicCam(cinematicOn);
+  btnCinematic.classList.toggle('active', cinematicOn);
+  btnCinematic.textContent = cinematicOn ? '🎬 电影镜头：开' : '🎬 电影镜头：关';
 });
 
 btnUndo.addEventListener('click', () => {
