@@ -58,11 +58,223 @@ function createErmineTexture(isDark = false) {
 }
 
 /**
+ * Procedural Chainmail Ring Texture (for Pawn long skirt/sleeves & Bishop sleeves/aventail)
+ */
+function createChainmailTexture(isDark = false) {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = isDark ? '#1a1c22' : '#4a4e57';
+  ctx.fillRect(0, 0, size, size);
+
+  const step = 12;
+  ctx.lineWidth = 2.2;
+  for (let y = 0; y < size + step; y += step * 0.72) {
+    const rowIdx = Math.round(y / (step * 0.72));
+    const offset = (rowIdx % 2) * (step * 0.5);
+    for (let x = -step; x < size + step; x += step) {
+      ctx.strokeStyle = isDark ? '#3a3e49' : '#9aa0ad';
+      ctx.beginPath();
+      ctx.arc(x + offset, y, 4.4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = isDark ? '#585d6b' : '#d0d5e0';
+      ctx.beginPath();
+      ctx.arc(x + offset - 0.8, y - 0.8, 3.8, -Math.PI * 0.85, -Math.PI * 0.15);
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  return tex;
+}
+
+/**
+ * Procedural Templar Steel Breastplate Texture with Bold Crimson Cross (Image 1 - Pawn)
+ */
+function createTemplarBreastplateTexture(isDark = false) {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // Brushed weathered steel gradient
+  const grad = ctx.createLinearGradient(0, 0, size, size);
+  if (isDark) {
+    grad.addColorStop(0, '#3a3f4a');
+    grad.addColorStop(0.5, '#252830');
+    grad.addColorStop(1, '#1b1d24');
+  } else {
+    grad.addColorStop(0, '#dfe4ec');
+    grad.addColorStop(0.5, '#b8bec8');
+    grad.addColorStop(1, '#8c929e');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle battle wear scratches
+  ctx.strokeStyle = isDark ? 'rgba(180,190,210,0.12)' : 'rgba(40,44,52,0.12)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 45; i++) {
+    const sx = Math.random() * size;
+    const sy = Math.random() * size;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + (Math.random() - 0.5) * 40, sy + (Math.random() - 0.5) * 40);
+    ctx.stroke();
+  }
+
+  // Bold Flared Crimson Templar Cross in the center (exact match to Image 1)
+  const cx = size * 0.5;
+  const cy = size * 0.48;
+  ctx.fillStyle = isDark ? '#9e1c24' : '#b51e26';
+  ctx.beginPath();
+  // Top arm
+  ctx.moveTo(cx - 18, cy - 62);
+  ctx.lineTo(cx + 18, cy - 62);
+  ctx.lineTo(cx + 9, cy - 12);
+  // Right arm
+  ctx.lineTo(cx + 58, cy - 18);
+  ctx.lineTo(cx + 58, cy + 18);
+  ctx.lineTo(cx + 9, cy + 12);
+  // Bottom arm
+  ctx.lineTo(cx + 18, cy + 68);
+  ctx.lineTo(cx - 18, cy + 68);
+  ctx.lineTo(cx - 9, cy + 12);
+  // Left arm
+  ctx.lineTo(cx - 58, cy + 18);
+  ctx.lineTo(cx - 58, cy - 18);
+  ctx.lineTo(cx - 9, cy - 12);
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Procedural Parchment Heraldic Chest Banner Texture (Image 2 - Bishop)
+ */
+function createGothicBannerTexture(isDark = false) {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // Weathered parchment background
+  ctx.fillStyle = isDark ? '#bfb6a2' : '#ebe2ce';
+  ctx.fillRect(0, 0, size, size);
+
+  // Grungy aged border shading
+  const rad = ctx.createRadialGradient(size / 2, size / 2, 40, size / 2, size / 2, 165);
+  rad.addColorStop(0, 'rgba(0,0,0,0)');
+  rad.addColorStop(1, 'rgba(38,26,18,0.42)');
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Ornate Crimson Branching Heraldic Cross/Tree Emblem (matching Image 2)
+  ctx.strokeStyle = '#8f1b1f';
+  ctx.fillStyle = '#8f1b1f';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 11;
+
+  // Central vertical trunk
+  ctx.beginPath();
+  ctx.moveTo(128, 32);
+  ctx.lineTo(128, 224);
+  ctx.stroke();
+
+  // Upper & lower crossbars
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.moveTo(74, 148);
+  ctx.lineTo(182, 148);
+  ctx.moveTo(100, 62);
+  ctx.lineTo(156, 62);
+  ctx.stroke();
+
+  // Ornate branching heraldic twigs/scrolls
+  ctx.lineWidth = 6;
+  const branches = [
+    [[128, 102], [86, 76], [70, 96]],
+    [[128, 102], [170, 78], [186, 98]],
+    [[86, 148], [68, 124], [82, 112]],
+    [[170, 148], [188, 170], [172, 186]],
+    [[128, 190], [92, 178], [84, 200]],
+  ];
+  for (const pts of branches) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    ctx.quadraticCurveTo(pts[1][0], pts[1][1], pts[2][0], pts[2][1]);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Procedural Perforated Visor Helmet Faceplate Texture (Images 1 & 2)
+ */
+function createVisorTexture(isDark = false) {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = isDark ? '#2c303a' : '#bcc2cc';
+  ctx.fillRect(0, 0, size, size);
+
+  // Central vertical steel ridge highlight
+  ctx.fillStyle = isDark ? '#585f70' : '#eef2f8';
+  ctx.fillRect(size / 2 - 3, 0, 6, size);
+
+  // Narrow horizontal eye-slit
+  ctx.fillStyle = '#070709';
+  ctx.fillRect(14, 26, size - 28, 12);
+
+  // Symmetric perforated breather holes below eye-slit
+  for (let row = 0; row < 4; row++) {
+    const y = 56 + row * 15;
+    for (let col = 0; col < 3; col++) {
+      const dx = 18 + col * 14;
+      ctx.beginPath();
+      ctx.arc(size / 2 - dx, y, 3.6, 0, Math.PI * 2);
+      ctx.arc(size / 2 + dx, y, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
  * White ('w') vs Black ('b') Authentic Western Medieval Materials
  */
 export function createPieceMaterials() {
   const ermineWhiteTex = createErmineTexture(false);
   const ermineDarkTex = createErmineTexture(true);
+  const chainW = createChainmailTexture(false);
+  const chainB = createChainmailTexture(true);
+  const templarW = createTemplarBreastplateTexture(false);
+  const templarB = createTemplarBreastplateTexture(true);
+  const bannerW = createGothicBannerTexture(false);
+  const bannerB = createGothicBannerTexture(true);
+  const visorW = createVisorTexture(false);
+  const visorB = createVisorTexture(true);
 
   const steel = new THREE.MeshStandardMaterial({
     color: 0xe4e9f2,
@@ -119,6 +331,36 @@ export function createPieceMaterials() {
       map: ermineWhiteTex,
       roughness: 0.88,
       metalness: 0.0,
+    }),
+    chainmail: new THREE.MeshStandardMaterial({
+      map: chainW,
+      roughness: 0.42,
+      metalness: 0.78,
+    }),
+    templarChest: new THREE.MeshStandardMaterial({
+      map: templarW,
+      roughness: 0.28,
+      metalness: 0.78,
+    }),
+    gothicBanner: new THREE.MeshStandardMaterial({
+      map: bannerW,
+      roughness: 0.82,
+      metalness: 0.04,
+    }),
+    visorPlate: new THREE.MeshStandardMaterial({
+      map: visorW,
+      roughness: 0.26,
+      metalness: 0.84,
+    }),
+    horseBarding: new THREE.MeshStandardMaterial({
+      color: 0xe2e7f0,
+      roughness: 0.20,
+      metalness: 0.90,
+    }),
+    horseSaddleBlanket: new THREE.MeshStandardMaterial({
+      color: 0x9c222a,
+      roughness: 0.78,
+      metalness: 0.08,
     }),
     trim: gold,
     steel,
@@ -188,6 +430,36 @@ export function createPieceMaterials() {
       map: ermineDarkTex,
       roughness: 0.9,
       metalness: 0.0,
+    }),
+    chainmail: new THREE.MeshStandardMaterial({
+      map: chainB,
+      roughness: 0.44,
+      metalness: 0.80,
+    }),
+    templarChest: new THREE.MeshStandardMaterial({
+      map: templarB,
+      roughness: 0.30,
+      metalness: 0.82,
+    }),
+    gothicBanner: new THREE.MeshStandardMaterial({
+      map: bannerB,
+      roughness: 0.84,
+      metalness: 0.05,
+    }),
+    visorPlate: new THREE.MeshStandardMaterial({
+      map: visorB,
+      roughness: 0.28,
+      metalness: 0.86,
+    }),
+    horseBarding: new THREE.MeshStandardMaterial({
+      color: 0x383d4a,
+      roughness: 0.24,
+      metalness: 0.88,
+    }),
+    horseSaddleBlanket: new THREE.MeshStandardMaterial({
+      color: 0x4c1722,
+      roughness: 0.82,
+      metalness: 0.08,
     }),
     trim: new THREE.MeshStandardMaterial({
       color: 0xa2aab8,
@@ -276,151 +548,161 @@ function makeArticulatedLeg(x, hipY, legLen, radiusTop, radiusBot, bootMat, legM
 }
 
 /**
- * 1. PAWN (小兵): 15世纪中世纪西方板甲步兵（德式萨莱头盔 Sallet + 护颈 Bevor + 纹章罩袍 + 短剑 + 盾牌）
+ * 1. PAWN (小兵): 严格还原参考图1 —— 圣殿板甲长剑骑士
+ * 尖顶脊线透气孔面罩头盔 + 锁子甲披肩 + 红十字胸甲 + 双层皮腰带 + 长款锁子甲裙摆 + 钢制护腿战靴 + 直刃圣殿长剑（无盾）
  */
 function buildPawn(mats) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  const legL = makeArticulatedLeg(-0.078, 0.30, 0.30, 0.052, 0.046, mats.armor, mats.armor);
-  const legR = makeArticulatedLeg(0.078, 0.30, 0.30, 0.052, 0.046, mats.armor, mats.armor);
+  // Armored Greaves & Sabaton Boots
+  const legL = makeArticulatedLeg(-0.082, 0.34, 0.34, 0.056, 0.048, mats.armor, mats.armor);
+  const legR = makeArticulatedLeg(0.082, 0.34, 0.34, 0.056, 0.048, mats.armor, mats.armor);
   body.add(legL, legR);
 
-  // Plate Breastplate + Articulated Tassets (裙甲)
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.112, 0.32, 14), mats.armor);
-  torso.scale.set(1.06, 1.0, 0.80);
-  torso.position.y = 0.44;
-  body.add(torso);
+  // Long Knee-Length Chainmail Skirt (长款锁子甲下摆，匹配图1)
+  const mailSkirt = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.145, 0.175, 0.32, 18),
+    mats.chainmail
+  );
+  mailSkirt.scale.set(1.02, 1.0, 0.84);
+  mailSkirt.position.y = 0.28;
+  body.add(mailSkirt);
 
-  // Steel Tasset thigh guards
-  for (const sx of [-0.085, 0.085]) {
-    const tasset = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.03), mats.armor);
-    tasset.position.set(sx, 0.27, -0.105);
-    tasset.rotation.x = -0.15;
+  // Vertical riveted steel reinforcement strips at lower skirt hem (图1裙摆双钢条)
+  for (const sx of [-0.068, 0.068]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.14, 0.018), mats.armor);
+    strip.position.set(sx, 0.19, -0.142);
+    body.add(strip);
+  }
+
+  // Side Hip Tasset Plates
+  for (const sx of [-0.14, 0.14]) {
+    const tasset = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.15), mats.armor);
+    tasset.position.set(sx, 0.37, 0);
+    tasset.rotation.z = sx < 0 ? 0.18 : -0.18;
     body.add(tasset);
   }
 
-  // Short Heraldic Tabard with St. George / Cross Emblem
-  const tabard = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.28, 0.19), mats.cloth);
-  tabard.position.y = 0.39;
-  body.add(tabard);
+  // Polished Steel Breastplate with Bold Crimson Templar Cross (图1红十字胸甲)
+  const torsoBack = new THREE.Mesh(new THREE.CylinderGeometry(0.148, 0.125, 0.32, 16), mats.armor);
+  torsoBack.scale.set(1.06, 1.0, 0.80);
+  torsoBack.position.y = 0.56;
+  body.add(torsoBack);
 
-  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.15, 0.015), mats.clothAccent);
-  crossV.position.set(0, 0.44, -0.098);
-  const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.024, 0.015), mats.clothAccent);
-  crossH.position.set(0, 0.46, -0.098);
-  body.add(crossV, crossH);
+  const chestPlastron = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.24, 0.27),
+    mats.templarChest
+  );
+  chestPlastron.position.set(0, 0.57, -0.128);
+  chestPlastron.rotation.y = Math.PI;
+  body.add(chestPlastron);
 
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.132, 0.045, 14), mats.leather);
-  belt.position.y = 0.31;
-  body.add(belt);
+  // Double Crossed Brown Leather Waist Belts with Buckles
+  const belt1 = new THREE.Mesh(new THREE.CylinderGeometry(0.138, 0.142, 0.036, 16), mats.leather);
+  belt1.position.y = 0.43;
+  const belt2 = new THREE.Mesh(new THREE.CylinderGeometry(0.142, 0.146, 0.032, 16), mats.leather);
+  belt2.position.y = 0.39;
+  belt2.rotation.z = 0.12;
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.042, 0.022), mats.trim);
+  buckle.position.set(0, 0.42, -0.142);
+  body.add(belt1, belt2, buckle);
 
-  // Steel Bevor (chin & throat plate)
-  const bevor = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.11, 0.08, 12, 1, false, Math.PI * 0.65, Math.PI * 0.7), mats.armor);
-  bevor.position.set(0, 0.62, -0.02);
-  body.add(bevor);
+  // Hanging Crimson Scabbard on Left Hip (图1红剑鞘)
+  const scabbard = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.36, 0.022), mats.clothAccent);
+  scabbard.position.set(-0.155, 0.26, 0.02);
+  scabbard.rotation.z = 0.12;
+  body.add(scabbard);
 
-  // Asymmetric Shoulder Pauldrons
-  const pauldronGeom = new THREE.SphereGeometry(0.085, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.65);
-  for (const sx of [-0.16, 0.16]) {
+  // Chainmail Mantle / Coif around Neck & Upper Shoulders
+  const mailMantle = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.195, 0.12, 18), mats.chainmail);
+  mailMantle.position.y = 0.73;
+  body.add(mailMantle);
+
+  // Broad Flared Layered Steel Pauldrons (图1宽大肩甲)
+  const pauldronGeom = new THREE.CylinderGeometry(0.08, 0.115, 0.13, 14, 1, false, 0, Math.PI * 1.4);
+  for (const sx of [-0.18, 0.18]) {
     const p = new THREE.Mesh(pauldronGeom, mats.armor);
-    p.position.set(sx, 0.56, 0);
-    p.scale.setScalar(sx < 0 ? 1.12 : 0.96); // Larger left pauldron on shield side!
-    p.rotation.z = sx < 0 ? 0.35 : -0.35;
+    p.position.set(sx, 0.67, 0);
+    p.rotation.z = sx < 0 ? 0.52 : -0.52;
+    p.rotation.y = sx < 0 ? -Math.PI * 0.2 : Math.PI * 0.8;
     body.add(p);
   }
 
-  // Authentic 15th-Century German Sallet Helmet with Rear Neck Tail!
+  // Pointed Ridged Templar Helmet with Perforated Visor Faceplate (图1尖顶面罩盔)
   const head = new THREE.Group();
-  head.position.set(0, 0.67, 0);
+  head.position.set(0, 0.77, 0);
   body.add(head);
 
-  const salletSkull = new THREE.Mesh(new THREE.SphereGeometry(0.118, 18, 14), mats.armor);
-  salletSkull.scale.set(0.95, 1.05, 1.08);
-  salletSkull.position.y = 0.08;
-  head.add(salletSkull);
+  const helmDome = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.118, 0.14, 16), mats.armor);
+  helmDome.position.y = 0.16;
+  head.add(helmDome);
 
-  // Sweeping rear tail flange of the Sallet
-  const salletTail = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.045, 0.16), mats.armor);
-  salletTail.position.set(0, 0.02, 0.10);
-  salletTail.rotation.x = 0.38;
-  head.add(salletTail);
+  const helmPeak = new THREE.Mesh(new THREE.ConeGeometry(0.074, 0.085, 16), mats.armor);
+  helmPeak.position.y = 0.27;
+  head.add(helmPeak);
 
-  // Slotted visor brow
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.026, 0.045), mats.darkVisor);
-  visor.position.set(0, 0.065, -0.112);
-  head.add(visor);
+  const helmFace = new THREE.Mesh(new THREE.CylinderGeometry(0.116, 0.124, 0.14, 16), mats.armor);
+  helmFace.position.y = 0.05;
+  head.add(helmFace);
 
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.055, 0.21), mats.trim);
-  ridge.position.set(0, 0.17, 0.02);
+  // Perforated breather faceplate on front (-Z)
+  const visorMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.15), mats.visorPlate);
+  visorMesh.position.set(0, 0.075, -0.124);
+  visorMesh.rotation.y = Math.PI;
+  head.add(visorMesh);
+
+  // Prominent vertical central steel ridge
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.24, 0.045), mats.steel);
+  ridge.position.set(0, 0.15, -0.115);
   head.add(ridge);
 
-  // Right Arm holding Medieval Arming Short Sword (短剑)
+  // Right Arm (Chainmail + Segmented Plate + Vambrace) holding Long Templar Broadsword (图1直刃长剑)
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.168, 0.54, 0);
+  rightArm.position.set(0.195, 0.65, 0);
   body.add(rightArm);
 
-  const rUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.038, 0.23, 10), mats.armor);
-  rUpper.position.set(0.02, -0.10, -0.04);
-  rUpper.rotation.x = 0.45;
-  rightArm.add(rUpper);
+  const rUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.044, 0.16, 10), mats.chainmail);
+  rUpper.position.set(0.015, -0.07, -0.02);
+  const rVambrace = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.16, 10), mats.armor);
+  rVambrace.position.set(0.02, -0.21, -0.07);
+  rVambrace.rotation.x = 0.42;
+  const rGlove = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), mats.leather);
+  rGlove.position.set(0.025, -0.29, -0.11);
+  rightArm.add(rUpper, rVambrace, rGlove);
 
+  // Long Straight Templar Broadsword with Curved Bronze/Gold Crossguard
   const sword = new THREE.Group();
-  sword.position.set(0.03, -0.18, -0.12);
-  sword.rotation.x = -0.35;
+  sword.position.set(0.03, -0.29, -0.13);
+  sword.rotation.x = -0.32;
   rightArm.add(sword);
 
   const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), mats.trim);
-  pommel.position.y = -0.05;
-  sword.add(pommel);
-
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.095, 8), mats.leather);
-  sword.add(grip);
-
-  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.024, 0.03), mats.trim);
-  guard.position.y = 0.052;
-  sword.add(guard);
-
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.42, 0.014), mats.steel);
-  blade.position.y = 0.265;
-  sword.add(blade);
-
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.085, 4), mats.steel);
+  pommel.position.y = -0.06;
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.11, 8), mats.leather);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.024, 0.028), mats.trim);
+  guard.position.y = 0.055;
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.56, 0.014), mats.steel);
+  blade.position.y = 0.34;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.095, 4), mats.steel);
   tip.rotation.y = Math.PI / 4;
-  tip.position.y = 0.51;
-  sword.add(tip);
+  tip.position.y = 0.665;
+  sword.add(pommel, grip, guard, blade, tip);
 
-  // Left Arm holding Heraldic Heater Shield
+  // Left Arm (Armored Vambrace + Leather Gauntlet, NO shield per Image 1)
   const leftArm = new THREE.Group();
-  leftArm.position.set(-0.168, 0.54, 0);
+  leftArm.position.set(-0.195, 0.65, 0);
   body.add(leftArm);
 
-  const lUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.038, 0.22, 10), mats.armor);
-  lUpper.position.set(-0.02, -0.10, -0.05);
-  lUpper.rotation.x = 0.5;
-  leftArm.add(lUpper);
-
-  const shieldShape = new THREE.Shape();
-  shieldShape.moveTo(-0.11, 0.13);
-  shieldShape.lineTo(0.11, 0.13);
-  shieldShape.lineTo(0.10, -0.02);
-  shieldShape.lineTo(0, -0.16);
-  shieldShape.lineTo(-0.10, -0.02);
-  shieldShape.closePath();
-
-  const shield = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(shieldShape, { depth: 0.024, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008 }),
-    mats.cloth
-  );
-  shield.position.set(-0.055, -0.15, -0.155);
-  shield.rotation.y = 0.25;
-  leftArm.add(shield);
-
-  const shieldTrim = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.038), mats.clothAccent);
-  shieldTrim.position.set(-0.052, -0.15, -0.156);
-  shieldTrim.rotation.y = 0.25;
-  leftArm.add(shieldTrim);
+  const lUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.044, 0.16, 10), mats.chainmail);
+  lUpper.position.set(-0.015, -0.07, -0.01);
+  const lVambrace = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.16, 10), mats.armor);
+  lVambrace.position.set(-0.02, -0.21, -0.04);
+  lVambrace.rotation.x = 0.22;
+  const lGlove = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), mats.leather);
+  lGlove.position.set(-0.025, -0.29, -0.06);
+  leftArm.add(lUpper, lVambrace, lGlove);
 
   enableShadows(root);
   root.userData.rig = { type: 'p', body, head, rightArm, leftArm, legL, legR, weapon: sword };
@@ -428,140 +710,178 @@ function buildPawn(mats) {
 }
 
 /**
- * 2. BISHOP (象): 中世纪英格兰长弓手 (English Longbowman Archer)
- * 宽檐铁锅盔 Kettle Hat + 绗缝软甲 Gambeson + 背负箭筒与羽箭 + 紫杉木长弓 + 搭弦箭矢
+ * 2. BISHOP (象): 严格还原参考图2铠甲形象（多层级金边重肩甲 + 羊皮纸红色分枝纹章胸布 + 金纹暗色裙甲 + 尖顶中脊孔洞头盔）
+ * 并按要求装备中世纪长弓与羽箭（保留远程射箭击杀特效）
  */
 function buildBishop(mats) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  // Agile Archer Legs & Leather Boots
-  const legL = makeArticulatedLeg(-0.078, 0.36, 0.36, 0.052, 0.044, mats.leather, mats.archerTunic);
-  const legR = makeArticulatedLeg(0.078, 0.36, 0.36, 0.052, 0.044, mats.leather, mats.archerTunic);
+  // Heavy Armored Legs & Greaves
+  const legL = makeArticulatedLeg(-0.088, 0.36, 0.36, 0.058, 0.05, mats.armor, mats.armor);
+  const legR = makeArticulatedLeg(0.088, 0.36, 0.36, 0.058, 0.05, mats.armor, mats.armor);
   body.add(legL, legR);
 
-  // Quilted Medieval Gambeson / Canvas Jack Tunic
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.138, 0.145, 0.44, 14), mats.archerTunic);
-  torso.scale.set(1.02, 1.0, 0.80);
-  torso.position.y = 0.52;
+  // Dark Armored Split War-Skirt / Tassets with Gold Trim (图2金边暗色战裙)
+  const warSkirt = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.215, 0.34, 16), mats.cloth);
+  warSkirt.scale.set(1.05, 1.0, 0.85);
+  warSkirt.position.y = 0.31;
+  body.add(warSkirt);
+
+  // Gold-trimmed armored tasset plates wrapping hips & front
+  for (const sx of [-0.155, 0.155]) {
+    const hipPlate = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.24, 0.18), mats.armor);
+    hipPlate.position.set(sx, 0.36, 0);
+    hipPlate.rotation.z = sx < 0 ? 0.18 : -0.18;
+    body.add(hipPlate);
+
+    const goldEdge = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.022, 0.188), mats.gold);
+    goldEdge.position.set(sx, 0.25, 0);
+    body.add(goldEdge);
+  }
+
+  // Broad Armored Torso + Off-White Parchment Heraldic Banner on Chest (图2羊皮纸红纹章胸布)
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.145, 0.36, 16), mats.armor);
+  torso.scale.set(1.08, 1.0, 0.82);
+  torso.position.y = 0.61;
   body.add(torso);
 
-  // Crossed Leather Baldric & Waist Belt
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.142, 0.146, 0.05, 14), mats.leather);
-  belt.position.y = 0.42;
-  body.add(belt);
+  const chestBanner = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.28), mats.gothicBanner);
+  chestBanner.position.set(0, 0.61, -0.146);
+  chestBanner.rotation.y = Math.PI;
+  body.add(chestBanner);
 
-  const baldric = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.42, 0.24), mats.leather);
-  baldric.position.set(0, 0.56, 0);
-  baldric.rotation.z = 0.52;
-  body.add(baldric);
+  // Crossed Brown Leather Belts
+  const belt1 = new THREE.Mesh(new THREE.CylinderGeometry(0.158, 0.162, 0.04, 16), mats.leather);
+  belt1.position.y = 0.45;
+  const belt2 = new THREE.Mesh(new THREE.CylinderGeometry(0.162, 0.166, 0.036, 16), mats.leather);
+  belt2.position.y = 0.41;
+  belt2.rotation.z = -0.1;
+  body.add(belt1, belt2);
 
-  // Short Archer Shoulder Capelet / Hood Mantle
-  const cape = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.20, 0.22, 16, 1, false, -1.2, 2.4), mats.clothAccent);
-  cape.position.set(0, 0.67, 0.03);
-  body.add(cape);
+  // Thick Chainmail Aventail around Neck
+  const aventail = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.18, 0.11, 16), mats.chainmail);
+  aventail.position.y = 0.80;
+  body.add(aventail);
 
-  // Back Quiver packed with Feathered Arrows (背负箭筒与羽箭)
+  // Heavy Multi-Tiered Curved Gothic Pauldrons with Gold Trim (图2多层金边重肩甲)
+  for (const sx of [-0.205, 0.205]) {
+    const pGroup = new THREE.Group();
+    pGroup.position.set(sx, 0.74, 0);
+    pGroup.rotation.z = sx < 0 ? 0.38 : -0.38;
+
+    const upperTier = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), mats.armor);
+    const upperGold = new THREE.Mesh(new THREE.TorusGeometry(0.102, 0.012, 8, 18), mats.gold);
+    upperGold.rotation.x = Math.PI / 2;
+    upperGold.position.y = 0.01;
+
+    const lowerTier = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.115, 0.09, 14), mats.armor);
+    lowerTier.position.y = -0.055;
+    const lowerGold = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.011, 8, 18), mats.gold);
+    lowerGold.rotation.x = Math.PI / 2;
+    lowerGold.position.y = -0.095;
+
+    pGroup.add(upperTier, upperGold, lowerTier, lowerGold);
+    body.add(pGroup);
+  }
+
+  // Back Quiver packed with Feathered Arrows (弓箭手箭筒)
   const quiver = new THREE.Group();
-  quiver.position.set(0.08, 0.60, 0.14);
+  quiver.position.set(0.09, 0.64, 0.16);
   quiver.rotation.z = -0.35;
   quiver.rotation.x = 0.18;
   body.add(quiver);
 
-  const qTube = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.042, 0.38, 12), mats.leather);
+  const qTube = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.044, 0.40, 12), mats.leather);
   quiver.add(qTube);
-
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2;
     const arrowStick = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 6), mats.wood);
-    arrowStick.position.set(Math.cos(a) * 0.022, 0.23, Math.sin(a) * 0.022);
-    quiver.add(arrowStick);
-
-    const fletch = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.055, 0.008), mats.clothAccent);
-    fletch.position.set(Math.cos(a) * 0.022, 0.29, Math.sin(a) * 0.022);
+    arrowStick.position.set(Math.cos(a) * 0.022, 0.24, Math.sin(a) * 0.022);
+    const fletch = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.058, 0.008), mats.clothAccent);
+    fletch.position.set(Math.cos(a) * 0.022, 0.30, Math.sin(a) * 0.022);
     fletch.rotation.y = a;
-    quiver.add(fletch);
+    quiver.add(arrowStick, fletch);
   }
 
-  // Head + Authentic Medieval Iron Kettle Hat (铁锅盔)
+  // Tall Split-Crest Pointed Medieval Knight Helm (图2尖顶中脊多孔面罩盔)
   const head = new THREE.Group();
-  head.position.set(0, 0.77, 0);
+  head.position.set(0, 0.85, 0);
   body.add(head);
 
-  const face = new THREE.Mesh(new THREE.SphereGeometry(0.098, 16, 12), mats.skin);
-  face.position.y = 0.07;
-  head.add(face);
+  const helmSkull = new THREE.Mesh(new THREE.SphereGeometry(0.118, 18, 14), mats.armor);
+  helmSkull.scale.set(0.92, 1.22, 1.06);
+  helmSkull.position.y = 0.13;
+  head.add(helmSkull);
 
-  const coif = new THREE.Mesh(new THREE.SphereGeometry(0.104, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), mats.cloth);
-  coif.position.y = 0.08;
-  head.add(coif);
+  const helmCrest = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.25, 0.16), mats.steel);
+  helmCrest.position.set(0, 0.17, -0.02);
+  head.add(helmCrest);
 
-  // Kettle hat dome & wide sloped iron brim
-  const kettleDome = new THREE.Mesh(new THREE.SphereGeometry(0.112, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), mats.armor);
-  kettleDome.position.y = 0.125;
-  head.add(kettleDome);
+  const visorFace = new THREE.Mesh(new THREE.PlaneGeometry(0.165, 0.165), mats.visorPlate);
+  visorFace.position.set(0, 0.08, -0.125);
+  visorFace.rotation.y = Math.PI;
+  head.add(visorFace);
 
-  const kettleBrim = new THREE.Mesh(new THREE.ConeGeometry(0.215, 0.075, 22, 1, true), mats.armor);
-  kettleBrim.position.y = 0.125;
-  head.add(kettleBrim);
-
-  // Left Arm holding Tall Curved English Yew Longbow (长弓)
+  // Left Arm (Chainmail + Gold-Trimmed Fluted Vambrace) holding Tall Curved War Longbow (弓箭)
   const leftArm = new THREE.Group();
-  leftArm.position.set(-0.16, 0.68, 0);
+  leftArm.position.set(-0.21, 0.70, 0);
   body.add(leftArm);
 
-  const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.034, 0.26, 10), mats.archerTunic);
-  lArm.position.set(-0.02, -0.06, -0.10);
-  lArm.rotation.x = Math.PI / 2 - 0.35;
-  leftArm.add(lArm);
+  const lMail = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.046, 0.16, 10), mats.chainmail);
+  lMail.position.set(-0.01, -0.05, -0.05);
+  lMail.rotation.x = Math.PI / 2 - 0.5;
+  const lVam = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.16, 10), mats.armor);
+  lVam.position.set(-0.02, -0.08, -0.16);
+  lVam.rotation.x = Math.PI / 2 - 0.25;
+  leftArm.add(lMail, lVam);
 
-  // Tall Curved English Longbow
+  // Tall Curved War Longbow
   const bowGroup = new THREE.Group();
-  bowGroup.position.set(-0.03, -0.02, -0.23);
+  bowGroup.position.set(-0.02, -0.04, -0.27);
   leftArm.add(bowGroup);
 
   const bowCurve = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(0, -0.46, 0.14),
-    new THREE.Vector3(0, 0, -0.08),
-    new THREE.Vector3(0, 0.46, 0.14)
+    new THREE.Vector3(0, -0.50, 0.15),
+    new THREE.Vector3(0, 0, -0.09),
+    new THREE.Vector3(0, 0.50, 0.15)
   );
-  const bowStave = new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 20, 0.02, 8, false), mats.bowWood);
+  const bowStave = new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 20, 0.022, 8, false), mats.bowWood);
   bowGroup.add(bowStave);
 
-  // Bowstring
-  const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.90, 6), mats.lace);
-  bowString.position.set(0, 0, 0.14);
+  const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.98, 6), mats.lace);
+  bowString.position.set(0, 0, 0.15);
   bowGroup.add(bowString);
 
-  // Nocked Arrow resting on the bow (hidden momentarily when fired!)
+  // Nocked Arrow on the Bow
   const nockedArrow = new THREE.Group();
-  nockedArrow.position.set(0.025, 0.02, -0.04);
+  nockedArrow.position.set(0.026, 0.02, -0.04);
   bowGroup.add(nockedArrow);
 
-  const nShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.56, 6), mats.wood);
+  const nShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.60, 6), mats.wood);
   nShaft.rotation.x = Math.PI / 2;
-  nockedArrow.add(nShaft);
-
-  const nTip = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.08, 4), mats.steel);
+  const nTip = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.085, 4), mats.steel);
   nTip.rotation.x = -Math.PI / 2;
-  nTip.position.z = -0.30;
-  nockedArrow.add(nTip);
+  nTip.position.z = -0.32;
+  const nFletch = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.085), mats.clothAccent);
+  nFletch.position.z = 0.26;
+  nockedArrow.add(nShaft, nTip, nFletch);
 
-  const nFletch = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.042, 0.08), mats.clothAccent);
-  nFletch.position.z = 0.24;
-  nockedArrow.add(nFletch);
-
-  // Right Arm (bowstring drawing arm)
+  // Right Arm (Chainmail + Armored Vambrace drawing the bowstring)
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.16, 0.68, 0);
+  rightArm.position.set(0.21, 0.70, 0);
   body.add(rightArm);
 
-  const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.034, 0.25, 10), mats.archerTunic);
-  rArm.position.set(-0.04, -0.07, -0.08);
-  rArm.rotation.x = Math.PI / 2 - 0.55;
-  rArm.rotation.z = 0.35;
-  rightArm.add(rArm);
+  const rMail = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.046, 0.16, 10), mats.chainmail);
+  rMail.position.set(-0.02, -0.06, -0.05);
+  rMail.rotation.x = Math.PI / 2 - 0.55;
+  rMail.rotation.z = 0.35;
+  const rVam = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.16, 10), mats.armor);
+  rVam.position.set(-0.06, -0.08, -0.14);
+  rVam.rotation.x = Math.PI / 2 - 0.35;
+  rVam.rotation.z = 0.45;
+  rightArm.add(rMail, rVam);
 
   enableShadows(root);
   root.userData.rig = {
@@ -572,7 +892,7 @@ function buildBishop(mats) {
     leftArm,
     legL,
     legR,
-    cape,
+    cape: null,
     bowGroup,
     nockedArrow,
   };
@@ -699,114 +1019,176 @@ function buildRook(mats) {
 }
 
 /**
- * 4. KNIGHT (马): 真实全形态中世纪战马
+ * 4. KNIGHT (马): 严格还原参考图3 —— 披银甲战马
+ * 金属马面甲 (Chanfron) + 金色额饰 + 铆钉胸甲 (Peytral) 与中央金徽章 + 皮质战鞍/金边红鞍毯/双侧马镫 + 飘逸长鬃毛与跃动奔腾姿态
  */
 function buildKnight(mats) {
   const root = new THREE.Group();
   const horseBody = new THREE.Group();
   root.add(horseBody);
 
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.148, 0.158, 0.44, 16), mats.horseCoat);
+  // Muscular Warhorse Barrel, Chest & Haunches
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.162, 0.45, 16), mats.horseCoat);
   barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.50, 0.02);
+  barrel.position.set(0, 0.52, 0.02);
   horseBody.add(barrel);
 
-  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.158, 16, 14), mats.horseCoat);
-  chest.position.set(0, 0.51, -0.18);
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.166, 16, 14), mats.horseCoat);
+  chest.position.set(0, 0.54, -0.18);
   horseBody.add(chest);
 
-  const haunch = new THREE.Mesh(new THREE.SphereGeometry(0.162, 16, 14), mats.horseCoat);
-  haunch.position.set(0, 0.50, 0.22);
+  const haunch = new THREE.Mesh(new THREE.SphereGeometry(0.166, 16, 14), mats.horseCoat);
+  haunch.position.set(0, 0.51, 0.22);
   horseBody.add(haunch);
 
-  const saddleCloth = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.22, 0.28), mats.cloth);
-  saddleCloth.position.set(0, 0.52, 0.02);
-  horseBody.add(saddleCloth);
+  // Armored Steel Peytral (宽弧形银甲马胸甲 + 金色铆钉 + 中央金徽章，匹配图3)
+  const peytral = new THREE.Mesh(
+    new THREE.TorusGeometry(0.185, 0.048, 12, 24, Math.PI * 1.15),
+    mats.horseBarding
+  );
+  peytral.rotation.x = Math.PI / 2 + 0.35;
+  peytral.rotation.z = -Math.PI * 0.075;
+  peytral.position.set(0, 0.53, -0.17);
+  horseBody.add(peytral);
 
-  const saddleTrim = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 0.30), mats.trim);
-  saddleTrim.position.set(0, 0.42, 0.02);
-  horseBody.add(saddleTrim);
+  // Central Embossed Gold Chest Medallion
+  const medallion = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.062, 0.024, 16), mats.gold);
+  medallion.rotation.x = Math.PI / 2 + 0.25;
+  medallion.position.set(0, 0.47, -0.355);
+  horseBody.add(medallion);
 
-  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.18), mats.leather);
-  saddle.position.set(0, 0.65, 0.02);
-  horseBody.add(saddle);
+  // Gold decorative rivets along the Peytral
+  for (let i = -3; i <= 3; i++) {
+    if (i === 0) continue;
+    const a = i * 0.28;
+    const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 8), mats.gold);
+    rivet.position.set(Math.sin(a) * 0.195, 0.52 + Math.abs(i) * 0.015, -0.17 - Math.cos(a) * 0.195);
+    horseBody.add(rivet);
+  }
 
-  const makeLeg = (x, z) => {
+  // Crimson & Gold Saddle Blanket + Leather War Saddle + Hanging Stirrups (图3战鞍与马镫)
+  const saddleBlanket = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.21, 0.28), mats.horseSaddleBlanket);
+  saddleBlanket.position.set(0, 0.54, 0.03);
+  horseBody.add(saddleBlanket);
+
+  const blanketGoldTrim = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.03, 0.295), mats.gold);
+  blanketGoldTrim.position.set(0, 0.44, 0.03);
+  horseBody.add(blanketGoldTrim);
+
+  const saddleSeat = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.20), mats.leather);
+  saddleSeat.position.set(0, 0.67, 0.03);
+  const pommel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.05), mats.leather);
+  pommel.position.set(0, 0.72, -0.06);
+  const cantle = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.11, 0.05), mats.leather);
+  cantle.position.set(0, 0.73, 0.12);
+  horseBody.add(saddleSeat, pommel, cantle);
+
+  // Hanging Stirrups on both flanks
+  for (const sx of [-0.185, 0.185]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.22, 0.025), mats.leather);
+    strap.position.set(sx, 0.46, 0.01);
+    const stirrup = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.008, 6, 12), mats.gold);
+    stirrup.rotation.y = Math.PI / 2;
+    stirrup.position.set(sx, 0.34, 0.01);
+    horseBody.add(strap, stirrup);
+  }
+
+  // 4 Articulated Legs (Front legs poised in dynamic charging stance like Image 3)
+  const makeLeg = (x, z, bentFront = false) => {
     const legGroup = new THREE.Group();
-    legGroup.position.set(x, 0.42, z);
+    legGroup.position.set(x, 0.43, z);
 
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.038, 0.24, 10), mats.horseCoat);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.04, 0.24, 10), mats.horseCoat);
     upper.position.y = -0.11;
     legGroup.add(upper);
 
     const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.028, 0.20, 10), mats.horseCoat);
-    lower.position.y = -0.30;
+    lower.position.set(0, -0.29, bentFront ? 0.05 : 0);
+    lower.rotation.x = bentFront ? 0.46 : 0;
     legGroup.add(lower);
 
-    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.042, 0.045, 10), mats.darkVisor);
-    hoof.position.y = -0.398;
+    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.048, 10), mats.darkVisor);
+    hoof.position.set(0, bentFront ? -0.365 : -0.405, bentFront ? 0.095 : 0);
     legGroup.add(hoof);
 
+    if (bentFront) {
+      legGroup.rotation.x = -0.32;
+    }
     return legGroup;
   };
 
-  const legFL = makeLeg(-0.10, -0.18);
-  const legFR = makeLeg(0.10, -0.18);
-  const legBL = makeLeg(-0.105, 0.22);
-  const legBR = makeLeg(0.105, 0.22);
+  const legFL = makeLeg(-0.105, -0.18, false);
+  const legFR = makeLeg(0.105, -0.18, true);
+  const legBL = makeLeg(-0.11, 0.22, false);
+  const legBR = makeLeg(0.11, 0.22, false);
   horseBody.add(legFL, legFR, legBL, legBR);
 
+  // Articulated Muscular Neck + Armored Chanfron Head + Windswept Flowing Mane (图3面甲与飘逸鬃毛)
   const neckHead = new THREE.Group();
-  neckHead.position.set(0, 0.58, -0.21);
+  neckHead.position.set(0, 0.60, -0.21);
   horseBody.add(neckHead);
 
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.125, 0.36, 14), mats.horseCoat);
-  neck.position.set(0, 0.16, -0.06);
-  neck.rotation.x = -0.42;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.132, 0.38, 14), mats.horseCoat);
+  neck.position.set(0, 0.17, -0.06);
+  neck.rotation.x = -0.40;
   neckHead.add(neck);
 
-  const mane = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.34, 0.09), mats.horseMane);
-  mane.position.set(0, 0.20, 0.03);
-  mane.rotation.x = -0.42;
-  neckHead.add(mane);
+  // Wild Windswept Layered Flowing Mane streaming backward (图3飘逸长鬃毛)
+  for (let m = 0; m < 4; m++) {
+    const lock = new THREE.Mesh(new THREE.BoxGeometry(0.048 - m * 0.005, 0.14, 0.16 + m * 0.02), mats.horseMane);
+    lock.position.set(0, 0.34 - m * 0.075, 0.06 + m * 0.035);
+    lock.rotation.x = -0.35 - m * 0.12;
+    neckHead.add(lock);
+  }
 
-  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.096, 14, 12), mats.horseCoat);
-  cranium.scale.set(0.88, 0.95, 1.15);
-  cranium.position.set(0, 0.35, -0.15);
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.098, 14, 12), mats.horseCoat);
+  cranium.scale.set(0.88, 0.96, 1.16);
+  cranium.position.set(0, 0.36, -0.15);
   neckHead.add(cranium);
 
-  const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.078, 0.22, 12), mats.horseCoat);
+  const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.08, 0.23, 12), mats.horseCoat);
   muzzle.rotation.x = Math.PI / 2 + 0.42;
-  muzzle.position.set(0, 0.28, -0.26);
+  muzzle.position.set(0, 0.29, -0.27);
   neckHead.add(muzzle);
 
-  const bridle = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.01, 8, 16), mats.trim);
-  bridle.position.set(0, 0.26, -0.30);
+  // Gleaming Silver-Steel Chanfron Faceplate Armor + Gold Forehead Crest (图3马面甲)
+  const chanfron = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.03, 0.25), mats.horseBarding);
+  chanfron.position.set(0, 0.39, -0.23);
+  chanfron.rotation.x = 0.56;
+  neckHead.add(chanfron);
+
+  const foreheadCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), mats.gold);
+  foreheadCrest.scale.set(0.9, 0.5, 1.2);
+  foreheadCrest.position.set(0, 0.435, -0.185);
+  neckHead.add(foreheadCrest);
+
+  // Leather Bridle & Reins
+  const bridle = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.011, 8, 16), mats.leather);
+  bridle.position.set(0, 0.27, -0.31);
   bridle.rotation.x = 0.42;
   neckHead.add(bridle);
 
-  const earGeom = new THREE.ConeGeometry(0.025, 0.095, 8);
-  for (const sx of [-0.045, 0.045]) {
+  const earGeom = new THREE.ConeGeometry(0.026, 0.10, 8);
+  for (const sx of [-0.048, 0.048]) {
     const ear = new THREE.Mesh(earGeom, mats.horseCoat);
-    ear.position.set(sx, 0.46, -0.12);
+    ear.position.set(sx, 0.47, -0.12);
     ear.rotation.z = sx < 0 ? 0.18 : -0.18;
     ear.rotation.x = -0.15;
     neckHead.add(ear);
   }
 
+  // Windswept Flowing Tail
   const tail = new THREE.Group();
-  tail.position.set(0, 0.54, 0.34);
+  tail.position.set(0, 0.55, 0.35);
   horseBody.add(tail);
 
-  const tailTop = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.052, 0.26, 10), mats.horseMane);
-  tailTop.position.set(0, -0.10, 0.06);
-  tailTop.rotation.x = 0.45;
-  tail.add(tailTop);
-
-  const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 10), mats.horseMane);
-  tailTip.rotation.x = Math.PI + 0.15;
-  tailTip.position.set(0, -0.26, 0.12);
-  tail.add(tailTip);
+  const tailTop = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.058, 0.28, 10), mats.horseMane);
+  tailTop.position.set(0, -0.09, 0.08);
+  tailTop.rotation.x = 0.62;
+  const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.056, 0.22, 10), mats.horseMane);
+  tailTip.rotation.x = Math.PI + 0.35;
+  tailTip.position.set(0, -0.23, 0.18);
+  tail.add(tailTop, tailTip);
 
   enableShadows(root);
   root.userData.rig = { type: 'n', horseBody, neckHead, tail, legFL, legFR, legBL, legBR };
