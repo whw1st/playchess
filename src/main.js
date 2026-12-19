@@ -5,32 +5,43 @@ import { chessAudio } from './audio/sound.js';
 import { unitVoices } from './audio/voices.js';
 import { OnlineClient } from './net/online.js';
 
-const UNICODE_PIECES = {
-  k: '♚',
-  q: '♛',
-  r: '♜',
-  b: '♝',
-  n: '♞',
-  p: '♟',
-};
+const UNICODE_PIECES = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+const MATERIAL_VAL = { q: 9, r: 5, b: 3, n: 3, p: 1, k: 0 };
 
 const engine = new ChessEngine();
 
+// Non-blocking Web Worker AI
+let aiWorker = null;
+let aiReqSeq = 0;
+try {
+  aiWorker = new Worker(new URL('./chess/ai.worker.js', import.meta.url), { type: 'module' });
+} catch {
+  aiWorker = null;
+}
+
 // App state
 let gameMode = 'pve'; // 'pve' | 'pvp' | 'online'
+let pvePlayerSide = 'w'; // 'w' | 'b'
 let aiDifficulty = 'medium';
 let aiThinking = false;
 let isAnimatingMove = false;
+let inActiveMatch = false;
+let matchForceOver = false;
 let selectedSquare = null;
 let legalMovesForSelected = [];
 let pendingPromotionMoves = null;
 let lastRenderedTurnNum = 1;
 
 // Online WebSocket state
-let onlineSide = 'w';
+let onlineSide = 'w'; // 'w' | 'b' | 's' (spectator)
 let onlineRoomCode = null;
 let opponentOnline = false;
+let spectatorCount = 0;
 let pendingRemoteMoves = [];
+
+// Dual 10-minute chess clock
+let clockSec = { w: 600, b: 600 };
+let clockTimer = null;
 
 // DOM elements
 const container = document.getElementById('canvas-container');
@@ -52,16 +63,46 @@ const btnOnlineCancel = document.getElementById('btn-online-cancel');
 const statusPill = document.getElementById('status-pill');
 const turnDot = document.getElementById('turn-dot');
 const statusText = document.getElementById('status-text');
+const clockWEl = document.getElementById('clock-w');
+const clockBEl = document.getElementById('clock-b');
+
+const pveSideSelect = document.getElementById('pve-side-select');
 const difficultySelect = document.getElementById('difficulty-select');
+const qualitySelect = document.getElementById('quality-select');
 const btnMenu = document.getElementById('btn-menu');
 const btnAmbience = document.getElementById('btn-ambience');
 const btnSound = document.getElementById('btn-sound');
 const btnCinematic = document.getElementById('btn-cinematic');
 const btnUndo = document.getElementById('btn-undo');
 const btnRestart = document.getElementById('btn-restart');
+
+const onlineControlsEl = document.getElementById('online-controls');
+const emotePanelEl = document.getElementById('emote-panel');
+const btnDrawOffer = document.getElementById('btn-draw-offer');
+const btnResign = document.getElementById('btn-resign');
+const drawOfferBar = document.getElementById('draw-offer-bar');
+const btnDrawAccept = document.getElementById('btn-draw-accept');
+const btnDrawDecline = document.getElementById('btn-draw-decline');
+
 const capturedByWhiteEl = document.getElementById('captured-by-white');
 const capturedByBlackEl = document.getElementById('captured-by-black');
+const matWhiteEl = document.getElementById('mat-white');
+const matBlackEl = document.getElementById('mat-black');
 const moveListEl = document.getElementById('move-list');
+
+// Mobile dock & drawer elements
+const mobCamBtn = document.getElementById('mob-cam');
+const mobCinematicBtn = document.getElementById('mob-cinematic');
+const mobHistoryBtn = document.getElementById('mob-history');
+const mobUndoBtn = document.getElementById('mob-undo');
+const mobRestartBtn = document.getElementById('mob-restart');
+const mobDrawer = document.getElementById('mobile-drawer');
+const mobDrawerClose = document.getElementById('mob-drawer-close');
+const mobCapWhiteEl = document.getElementById('mob-cap-white');
+const mobCapBlackEl = document.getElementById('mob-cap-black');
+const mobMatWhiteEl = document.getElementById('mob-mat-white');
+const mobMatBlackEl = document.getElementById('mob-mat-black');
+const mobMoveListEl = document.getElementById('mob-move-list');
 
 const deltaTurnNumEl = document.getElementById('delta-turn-num');
 const deltaPlyNumEl = document.getElementById('delta-ply-num');
@@ -69,17 +110,6 @@ const deltaSideBadgeEl = document.getElementById('delta-side-badge');
 const voiceToastEl = document.getElementById('voice-toast');
 const voiceUnitEl = document.getElementById('voice-unit');
 const voiceQuoteEl = document.getElementById('voice-quote');
-
-let voiceToastTimer = null;
-unitVoices.onSubtitle = (unitLabel, text) => {
-  voiceUnitEl.textContent = unitLabel;
-  voiceQuoteEl.textContent = `"${text}"`;
-  voiceToastEl.classList.remove('hidden');
-  if (voiceToastTimer) clearTimeout(voiceToastTimer);
-  voiceToastTimer = setTimeout(() => {
-    voiceToastEl.classList.add('hidden');
-  }, 2600);
-};
 
 const promoModal = document.getElementById('promotion-modal');
 const gameoverModal = document.getElementById('gameover-modal');
@@ -89,6 +119,27 @@ const btnGameoverReview = document.getElementById('btn-gameover-review');
 const btnGameoverRestart = document.getElementById('btn-gameover-restart');
 
 const scene = new ChessScene(container, handleSquareClick);
+
+// Auto-select balanced quality on mobile devices for smooth 60fps
+if (window.innerWidth <= 820) {
+  qualitySelect.value = 'medium';
+  scene.setQuality('medium');
+}
+
+let voiceToastTimer = null;
+function showBannerToast(label, text) {
+  voiceUnitEl.textContent = label;
+  voiceQuoteEl.textContent = text;
+  voiceToastEl.classList.remove('hidden');
+  if (voiceToastTimer) clearTimeout(voiceToastTimer);
+  voiceToastTimer = setTimeout(() => {
+    voiceToastEl.classList.add('hidden');
+  }, 2600);
+}
+
+unitVoices.onSubtitle = (unitLabel, text) => {
+  showBannerToast(unitLabel, `"${text}"`);
+};
 
 function showOnlineError(msg) {
   if (!msg) {
@@ -115,6 +166,56 @@ function showGameHUD(visible) {
   gameHuds.forEach((el) => el.classList.toggle('hidden', !visible));
 }
 
+function formatClock(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+function updateClockUI() {
+  clockWEl.textContent = `♔ ${formatClock(clockSec.w)}`;
+  clockBEl.textContent = `♚ ${formatClock(clockSec.b)}`;
+  clockWEl.classList.toggle('active', inActiveMatch && !matchForceOver && engine.turn === 'w');
+  clockBEl.classList.toggle('active', inActiveMatch && !matchForceOver && engine.turn === 'b');
+  clockWEl.classList.toggle('low', clockSec.w < 60);
+  clockBEl.classList.toggle('low', clockSec.b < 60);
+}
+
+function startClock() {
+  stopClock();
+  clockTimer = setInterval(() => {
+    if (!inActiveMatch || matchForceOver) return;
+    if (engine.getGameStatus().over) return;
+    if (gameMode === 'online' && !opponentOnline && onlineSide !== 's') return;
+
+    clockSec[engine.turn] = Math.max(0, clockSec[engine.turn] - 1);
+    updateClockUI();
+
+    if (clockSec[engine.turn] <= 0) {
+      matchForceOver = true;
+      const winner = engine.turn === 'w' ? 'b' : 'w';
+      showGameOver({
+        winner,
+        message: engine.turn === 'w' ? '白方超时，黑方获胜！' : '黑方超时，白方获胜！',
+      });
+    }
+  }, 1000);
+}
+
+function stopClock() {
+  if (clockTimer) {
+    clearInterval(clockTimer);
+    clockTimer = null;
+  }
+}
+
+function updateOnlineSubtitle() {
+  const roleLabel = onlineSide === 'w' ? '我方执白' : onlineSide === 'b' ? '我方执黑' : '👁 观战模式';
+  const specStr = spectatorCount > 0 ? ` · 观众 ${spectatorCount}` : '';
+  modeSubtitle.textContent = `联机房间 ${onlineRoomCode} · ${roleLabel}${specStr}`;
+}
+
 function replayMovesOnEngine(moves = []) {
   engine.reset();
   for (const m of moves) {
@@ -131,22 +232,36 @@ function replayMovesOnEngine(moves = []) {
   updateUI();
 }
 
+function setActiveCamButton(cam) {
+  document.querySelectorAll('[data-cam]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.cam === cam);
+  });
+}
+
 function enterGame(mode, side = 'w', initialMoves = null) {
   gameMode = mode;
   onlineSide = side;
+  inActiveMatch = true;
   startMenu.classList.add('hidden');
   onlineModal.classList.add('hidden');
+  drawOfferBar.classList.add('hidden');
   showGameHUD(true);
 
-  difficultySelect.style.display = mode === 'pve' ? 'inline-block' : 'none';
+  const isPve = mode === 'pve';
+  const isOnlinePlayer = mode === 'online' && (side === 'w' || side === 'b');
+  pveSideSelect.style.display = isPve ? 'inline-block' : 'none';
+  difficultySelect.style.display = isPve ? 'inline-block' : 'none';
   btnUndo.style.display = mode === 'online' ? 'none' : 'block';
+  mobUndoBtn.style.display = mode === 'online' ? 'none' : 'block';
+  onlineControlsEl.classList.toggle('hidden', !isOnlinePlayer);
+  emotePanelEl.classList.toggle('hidden', mode !== 'online');
 
   if (mode === 'pve') {
-    modeSubtitle.textContent = '中世纪黑白军团 · 人机对战';
+    modeSubtitle.textContent = `中世纪黑白军团 · 人机对战（${pvePlayerSide === 'w' ? '执白' : '执黑'}）`;
   } else if (mode === 'pvp') {
     modeSubtitle.textContent = '中世纪黑白军团 · 本地双人';
   } else {
-    modeSubtitle.textContent = `跨设备联机 · 房间 ${onlineRoomCode} · 我方执${onlineSide === 'w' ? '白' : '黑'}`;
+    updateOnlineSubtitle();
   }
 
   scene.setMenuMode(false);
@@ -156,24 +271,22 @@ function enterGame(mode, side = 'w', initialMoves = null) {
     replayMovesOnEngine(initialMoves);
   }
 
-  if (mode === 'online' && onlineSide === 'b') {
-    scene.setCameraPreset('black');
-    document.querySelectorAll('[data-cam]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.cam === 'black');
-    });
-  } else {
-    scene.setCameraPreset('white');
-    document.querySelectorAll('[data-cam]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.cam === 'white');
-    });
-  }
+  const targetCam =
+    (mode === 'online' && side === 'b') || (mode === 'pve' && pvePlayerSide === 'b')
+      ? 'black'
+      : 'white';
+  scene.setCameraPreset(targetCam);
+  setActiveCamButton(targetCam);
 }
 
 function returnToStartMenu() {
+  inActiveMatch = false;
+  stopClock();
   onlineClient.leaveRoom();
   onlineClient.disconnect();
   onlineRoomCode = null;
   opponentOnline = false;
+  spectatorCount = 0;
   pendingRemoteMoves = [];
 
   aiThinking = false;
@@ -182,6 +295,8 @@ function returnToStartMenu() {
   promoModal.classList.add('hidden');
   gameoverModal.classList.add('hidden');
   onlineModal.classList.add('hidden');
+  drawOfferBar.classList.add('hidden');
+  mobDrawer.classList.add('hidden');
   clearSelection();
   showGameHUD(false);
   startMenu.classList.remove('hidden');
@@ -189,7 +304,6 @@ function returnToStartMenu() {
   scene.syncBoard(engine, false);
   scene.setMenuMode(true);
 
-  // Clean ?room= from URL when returning to menu
   if (window.location.search.includes('room=')) {
     window.history.replaceState({}, '', window.location.pathname);
   }
@@ -202,16 +316,14 @@ function clearSelection() {
 }
 
 function handleSquareClick(row, col) {
-  if (aiThinking || isAnimatingMove || pendingPromotionMoves) return;
+  if (aiThinking || isAnimatingMove || pendingPromotionMoves || matchForceOver) return;
   const status = engine.getGameStatus();
   if (status.over) return;
-  if (gameMode === 'pve' && engine.turn === 'b') return;
-  if (gameMode === 'online' && engine.turn !== onlineSide) return;
+  if (gameMode === 'pve' && engine.turn !== pvePlayerSide) return;
+  if (gameMode === 'online' && engine.turn !== onlineSide) return; // Spectators & waiting side cannot move
 
   if (selectedSquare) {
-    const matching = legalMovesForSelected.filter(
-      (m) => m.to.row === row && m.to.col === col
-    );
+    const matching = legalMovesForSelected.filter((m) => m.to.row === row && m.to.col === col);
     if (matching.length > 0) {
       if (matching.some((m) => m.promotion)) {
         pendingPromotionMoves = matching;
@@ -249,9 +361,7 @@ function drainPendingRemoteMoves() {
       m.to.col === next.to.col &&
       (m.promotion || null) === (next.promotion || null)
   );
-  if (match) {
-    executeMove(match, false);
-  }
+  if (match) executeMove(match, false);
 }
 
 function executeMove(move, broadcast = true) {
@@ -260,8 +370,7 @@ function executeMove(move, broadcast = true) {
 
   const record = engine.makeMove(move);
 
-  // Separate Player vs AI voice lines: AI only speaks battle cries on capture, not player movement acks
-  const isAiMove = gameMode === 'pve' && record.piece.color === 'b';
+  const isAiMove = gameMode === 'pve' && record.piece.color !== pvePlayerSide;
   if (record.captured) {
     unitVoices.speak('attack', record.piece.type);
   } else if (!isAiMove) {
@@ -291,6 +400,7 @@ function executeMove(move, broadcast = true) {
     updateUI();
 
     if (status.over) {
+      matchForceOver = true;
       if (status.result === 'checkmate') {
         scene.triggerCheckmateFinale(engine.findKing(engine.turn));
       }
@@ -303,7 +413,7 @@ function executeMove(move, broadcast = true) {
       return;
     }
 
-    if (gameMode === 'pve' && engine.turn === 'b') {
+    if (gameMode === 'pve' && engine.turn !== pvePlayerSide) {
       scheduleAIMove();
     }
   });
@@ -311,41 +421,84 @@ function executeMove(move, broadcast = true) {
 
 function scheduleAIMove() {
   aiThinking = true;
-  statusText.textContent = '黑方 AI 思考中...';
-  setTimeout(() => {
-    if (gameMode !== 'pve' || engine.turn !== 'b') {
+  statusText.textContent = engine.turn === 'b' ? '黑方 AI 思考中...' : '白方 AI 思考中...';
+
+  const reqId = ++aiReqSeq;
+  const finishAi = (bestRaw) => {
+    if (reqId !== aiReqSeq || gameMode !== 'pve' || engine.turn === pvePlayerSide || matchForceOver) {
       aiThinking = false;
       updateUI();
       return;
     }
-    const best = getBestMove(engine, aiDifficulty);
     aiThinking = false;
-    if (best) {
-      executeMove(best, false);
-    } else {
-      updateUI();
+    if (bestRaw) {
+      const legal = engine.getLegalMovesForSquare(bestRaw.from.row, bestRaw.from.col);
+      const match = legal.find(
+        (m) =>
+          m.to.row === bestRaw.to.row &&
+          m.to.col === bestRaw.to.col &&
+          (m.promotion || null) === (bestRaw.promotion || null)
+      );
+      if (match) {
+        executeMove(match, false);
+        return;
+      }
     }
-  }, 380);
+    updateUI();
+  };
+
+  if (aiWorker) {
+    const historyMoves = engine.history.map((h) => ({
+      from: h.from,
+      to: h.to,
+      promotion: h.promotion || null,
+    }));
+    const onMsg = (ev) => {
+      if (ev.data?.id !== reqId) return;
+      aiWorker.removeEventListener('message', onMsg);
+      setTimeout(() => finishAi(ev.data.move), 220);
+    };
+    aiWorker.addEventListener('message', onMsg);
+    aiWorker.postMessage({ id: reqId, historyMoves, difficulty: aiDifficulty });
+  } else {
+    setTimeout(() => finishAi(getBestMove(engine, aiDifficulty)), 350);
+  }
+}
+
+function computeMaterialDiff() {
+  let wSum = 0;
+  let bSum = 0;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = engine.board[r][c];
+      if (!p) continue;
+      if (p.color === 'w') wSum += MATERIAL_VAL[p.type] || 0;
+      else bSum += MATERIAL_VAL[p.type] || 0;
+    }
+  }
+  return wSum - bSum;
 }
 
 function updateUI() {
   const status = engine.getGameStatus();
   turnDot.className = `turn-dot ${engine.turn === 'w' ? 'white' : 'black'}`;
 
-  if (gameMode === 'online' && !status.over) {
-    if (!opponentOnline) {
+  if (gameMode === 'online' && !status.over && !matchForceOver) {
+    if (onlineSide === 's') {
+      statusText.textContent = engine.turn === 'w' ? '👁 观战中 · 白方回合' : '👁 观战中 · 黑方回合';
+    } else if (!opponentOnline) {
       statusText.textContent = '等待对手重新连入...';
     } else if (status.inCheck) {
       statusText.textContent = status.message;
     } else {
-      statusText.textContent =
-        engine.turn === onlineSide ? '轮到我方走棋' : '等待对手落子...';
+      statusText.textContent = engine.turn === onlineSide ? '轮到我方走棋' : '等待对手落子...';
     }
   } else {
     statusText.textContent = status.message;
   }
 
   statusPill.classList.toggle('in-check', !!status.inCheck);
+  updateClockUI();
 
   // Delta Force Style Tactical Turn Counter
   const turnNum = engine.fullmoveNumber;
@@ -363,15 +516,29 @@ function updateUI() {
     setTimeout(() => deltaTurnNumEl.classList.remove('tick'), 260);
   }
 
-  capturedByWhiteEl.innerHTML = engine.captured.w
+  // Material advantage & captured pieces (synced to desktop + mobile drawer)
+  const diff = computeMaterialDiff();
+  const wAdv = diff > 0 ? `+${diff}` : '';
+  const bAdv = diff < 0 ? `+${-diff}` : '';
+  matWhiteEl.textContent = wAdv;
+  matBlackEl.textContent = bAdv;
+  mobMatWhiteEl.textContent = wAdv;
+  mobMatBlackEl.textContent = bAdv;
+
+  const capWHtml = engine.captured.w
     .map((p) => `<span class="cap-piece b">${UNICODE_PIECES[p.type]}</span>`)
     .join('');
-  capturedByBlackEl.innerHTML = engine.captured.b
+  const capBHtml = engine.captured.b
     .map((p) => `<span class="cap-piece w">${UNICODE_PIECES[p.type]}</span>`)
     .join('');
+  capturedByWhiteEl.innerHTML = capWHtml;
+  capturedByBlackEl.innerHTML = capBHtml;
+  mobCapWhiteEl.innerHTML = capWHtml;
+  mobCapBlackEl.innerHTML = capBHtml;
 
+  let historyHtml;
   if (engine.history.length === 0) {
-    moveListEl.innerHTML = '<div class="empty-history">尚未走棋</div>';
+    historyHtml = '<div class="empty-history">尚未走棋</div>';
   } else {
     const rows = [];
     for (let i = 0; i < engine.history.length; i += 2) {
@@ -382,9 +549,12 @@ function updateUI() {
         `<div class="move-row"><span class="num">${num}.</span><span class="white-move">${wMove}</span><span class="black-move">${bMove}</span></div>`
       );
     }
-    moveListEl.innerHTML = rows.join('');
-    moveListEl.scrollTop = moveListEl.scrollHeight;
+    historyHtml = rows.join('');
   }
+  moveListEl.innerHTML = historyHtml;
+  moveListEl.scrollTop = moveListEl.scrollHeight;
+  mobMoveListEl.innerHTML = historyHtml;
+  mobMoveListEl.scrollTop = mobMoveListEl.scrollHeight;
 }
 
 function showGameOver(status) {
@@ -394,17 +564,28 @@ function showGameOver(status) {
 }
 
 function resetGame() {
+  aiReqSeq++;
   aiThinking = false;
   isAnimatingMove = false;
+  matchForceOver = false;
   pendingPromotionMoves = null;
   pendingRemoteMoves = [];
   lastRenderedTurnNum = 1;
+  clockSec = { w: 600, b: 600 };
   promoModal.classList.add('hidden');
   gameoverModal.classList.add('hidden');
+  drawOfferBar.classList.add('hidden');
   clearSelection();
   engine.reset();
+  scene.checkmateAnim = null;
   scene.syncBoard(engine, false);
   updateUI();
+  if (inActiveMatch) startClock();
+
+  // If playing Black in PvE mode, White AI opens immediately!
+  if (inActiveMatch && gameMode === 'pve' && pvePlayerSide === 'b') {
+    scheduleAIMove();
+  }
 }
 
 // ================= WEBSOCKET ONLINE MESSAGE HANDLER =================
@@ -428,9 +609,8 @@ function handleOnlineMessage(msg) {
     showOnlineError('');
     onlineRoomCode = msg.code;
     onlineSide = msg.side;
-    if (msg.bothReady) {
-      opponentOnline = true;
-    }
+    spectatorCount = msg.spectators || 0;
+    if (msg.bothReady) opponentOnline = true;
     return;
   }
 
@@ -438,13 +618,20 @@ function handleOnlineMessage(msg) {
     showOnlineError('');
     onlineRoomCode = msg.code;
     onlineSide = msg.side;
+    spectatorCount = msg.spectators || 0;
     opponentOnline = true;
     if (gameMode !== 'online' || !startMenu.classList.contains('hidden') || !onlineModal.classList.contains('hidden')) {
       enterGame('online', msg.side, msg.moves || []);
     } else {
-      modeSubtitle.textContent = `跨设备联机 · 房间 ${onlineRoomCode} · 我方执${onlineSide === 'w' ? '白' : '黑'}`;
+      updateOnlineSubtitle();
       updateUI();
     }
+    return;
+  }
+
+  if (msg.type === 'spectator_count') {
+    spectatorCount = msg.count || 0;
+    if (gameMode === 'online') updateOnlineSubtitle();
     return;
   }
 
@@ -466,17 +653,49 @@ function handleOnlineMessage(msg) {
   }
 
   if (msg.type === 'restart') {
+    if (gameMode === 'online') resetGame();
+    return;
+  }
+
+  if (msg.type === 'resign') {
     if (gameMode === 'online') {
-      resetGame();
+      matchForceOver = true;
+      const winner = msg.by === 'w' ? 'b' : 'w';
+      showGameOver({ winner, message: msg.by === 'w' ? '白方认输，黑方获胜！' : '黑方认输，白方获胜！' });
     }
+    return;
+  }
+
+  if (msg.type === 'draw_offer') {
+    if (gameMode === 'online' && onlineSide !== 's') {
+      drawOfferBar.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (msg.type === 'draw_accept') {
+    if (gameMode === 'online') {
+      matchForceOver = true;
+      drawOfferBar.classList.add('hidden');
+      showGameOver({ winner: null, message: '双方协议和棋！' });
+    }
+    return;
+  }
+
+  if (msg.type === 'draw_decline') {
+    showBannerToast('ONLINE', '对手拒绝了和棋请求，继续战斗！');
+    return;
+  }
+
+  if (msg.type === 'emote') {
+    const who = msg.by === 'w' ? 'WHITE' : msg.by === 'b' ? 'BLACK' : 'SPECTATOR';
+    showBannerToast(who, msg.text);
     return;
   }
 
   if (msg.type === 'opponent_disconnected') {
     opponentOnline = false;
-    if (gameMode === 'online') {
-      updateUI();
-    }
+    if (gameMode === 'online') updateUI();
   }
 }
 
@@ -553,14 +772,28 @@ document.querySelectorAll('.promo-btn').forEach((btn) => {
 
 document.querySelectorAll('[data-cam]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('[data-cam]').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
+    setActiveCamButton(btn.dataset.cam);
     scene.setCameraPreset(btn.dataset.cam);
   });
 });
 
+pveSideSelect.addEventListener('change', () => {
+  pvePlayerSide = pveSideSelect.value;
+  if (gameMode === 'pve') {
+    modeSubtitle.textContent = `中世纪黑白军团 · 人机对战（${pvePlayerSide === 'w' ? '执白' : '执黑'}）`;
+    const cam = pvePlayerSide === 'b' ? 'black' : 'white';
+    scene.setCameraPreset(cam);
+    setActiveCamButton(cam);
+    resetGame();
+  }
+});
+
 difficultySelect.addEventListener('change', () => {
   aiDifficulty = difficultySelect.value;
+});
+
+qualitySelect.addEventListener('change', () => {
+  scene.setQuality(qualitySelect.value);
 });
 
 btnMenu.addEventListener('click', returnToStartMenu);
@@ -583,18 +816,59 @@ btnSound.addEventListener('click', () => {
 });
 
 let cinematicOn = true;
-btnCinematic.addEventListener('click', () => {
+const toggleCinematic = () => {
   cinematicOn = !cinematicOn;
   scene.setCinematicCam(cinematicOn);
   btnCinematic.classList.toggle('active', cinematicOn);
   btnCinematic.textContent = cinematicOn ? '🎬 电影镜头：开' : '🎬 电影镜头：关';
+  mobCinematicBtn.classList.toggle('active', cinematicOn);
+};
+btnCinematic.addEventListener('click', toggleCinematic);
+mobCinematicBtn.addEventListener('click', toggleCinematic);
+
+// Online Resign, Draw Offer, and Quick Emotes
+btnResign.addEventListener('click', () => {
+  if (gameMode !== 'online' || matchForceOver || onlineSide === 's') return;
+  if (!window.confirm('确定要认输吗？')) return;
+  onlineClient.sendResign();
+  matchForceOver = true;
+  const winner = onlineSide === 'w' ? 'b' : 'w';
+  showGameOver({ winner, message: onlineSide === 'w' ? '白方认输，黑方获胜！' : '黑方认输，白方获胜！' });
 });
 
-btnUndo.addEventListener('click', () => {
-  if (aiThinking || isAnimatingMove || engine.history.length === 0) return;
+btnDrawOffer.addEventListener('click', () => {
+  if (gameMode !== 'online' || matchForceOver || onlineSide === 's') return;
+  onlineClient.sendDrawOffer();
+  showBannerToast('ONLINE', '已向对手发送和棋请求...');
+});
+
+btnDrawAccept.addEventListener('click', () => {
+  drawOfferBar.classList.add('hidden');
+  onlineClient.sendDrawResponse(true);
+  matchForceOver = true;
+  showGameOver({ winner: null, message: '双方协议和棋！' });
+});
+
+btnDrawDecline.addEventListener('click', () => {
+  drawOfferBar.classList.add('hidden');
+  onlineClient.sendDrawResponse(false);
+});
+
+document.querySelectorAll('.emote-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const txt = btn.dataset.emote;
+    onlineClient.sendEmote(txt);
+    showBannerToast('ME', txt);
+  });
+});
+
+// Undo & Restart (shared by desktop & mobile dock)
+const handleUndo = () => {
+  if (aiThinking || isAnimatingMove || engine.history.length === 0 || gameMode === 'online') return;
   clearSelection();
+  matchForceOver = false;
   gameoverModal.classList.add('hidden');
-  if (gameMode === 'pve' && engine.turn === 'w' && engine.history.length >= 2) {
+  if (gameMode === 'pve' && engine.turn === pvePlayerSide && engine.history.length >= 2) {
     engine.undo();
     engine.undo();
   } else {
@@ -603,26 +877,41 @@ btnUndo.addEventListener('click', () => {
   scene.syncBoard(engine, false);
   chessAudio.playMove();
   updateUI();
-});
+};
+btnUndo.addEventListener('click', handleUndo);
+mobUndoBtn.addEventListener('click', handleUndo);
 
 const handleRestart = () => {
   if (isAnimatingMove) return;
   if (gameMode === 'online') {
+    if (onlineSide === 's') return;
     onlineClient.sendRestart();
   }
   resetGame();
 };
-
 btnRestart.addEventListener('click', handleRestart);
+mobRestartBtn.addEventListener('click', handleRestart);
 btnGameoverRestart.addEventListener('click', handleRestart);
 btnGameoverReview.addEventListener('click', () => gameoverModal.classList.add('hidden'));
+
+// Mobile Dock Camera Cycle & History Drawer
+const camOrder = ['white', 'black', 'showcase', 'top'];
+let mobCamIdx = 0;
+mobCamBtn.addEventListener('click', () => {
+  mobCamIdx = (mobCamIdx + 1) % camOrder.length;
+  const preset = camOrder[mobCamIdx];
+  scene.setCameraPreset(preset);
+  setActiveCamButton(preset);
+});
+mobHistoryBtn.addEventListener('click', () => mobDrawer.classList.toggle('hidden'));
+mobDrawerClose.addEventListener('click', () => mobDrawer.classList.add('hidden'));
 
 // Initial setup
 scene.syncBoard(engine, false);
 scene.setMenuMode(true);
 updateUI();
 
-// Auto-join if opened via invite link (e.g. https://playchess.makeagent.cn/?room=4829)
+// Auto-join if opened via invite link (?room=XXXX)
 const urlRoom = new URLSearchParams(window.location.search).get('room');
 if (urlRoom) {
   const cleanCode = urlRoom.trim().toUpperCase();

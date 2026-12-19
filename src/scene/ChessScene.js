@@ -347,6 +347,30 @@ export class ChessScene {
     this.cinematicCamEnabled = enabled;
   }
 
+  setQuality(level = 'high') {
+    const dpr = window.devicePixelRatio || 1;
+    if (level === 'low') {
+      this.renderer.setPixelRatio(1);
+      if (this.bloomPass) this.bloomPass.enabled = false;
+      if (this.dustMotes) this.dustMotes.visible = false;
+      this.renderer.shadowMap.enabled = false;
+    } else if (level === 'medium') {
+      this.renderer.setPixelRatio(Math.min(dpr, 1.5));
+      if (this.bloomPass) this.bloomPass.enabled = true;
+      if (this.dustMotes) this.dustMotes.visible = true;
+      this.renderer.shadowMap.enabled = true;
+    } else {
+      this.renderer.setPixelRatio(Math.min(dpr, 2));
+      if (this.bloomPass) this.bloomPass.enabled = true;
+      if (this.dustMotes) this.dustMotes.visible = true;
+      this.renderer.shadowMap.enabled = true;
+    }
+    const nw = this.container.clientWidth || window.innerWidth;
+    const nh = this.container.clientHeight || window.innerHeight;
+    this.renderer.setSize(nw, nh);
+    if (this.composer) this.composer.setSize(nw, nh);
+  }
+
   triggerPromotionEffect(square) {
     const { x, z } = squareToWorld(square.row, square.col);
     const fx = createPromotionVFX(this.vfxGroup, new THREE.Vector3(x, 0, z));

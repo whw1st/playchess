@@ -144,9 +144,58 @@ function minimax(engine, depth, alpha, beta, maximizingRed) {
   }
 }
 
+// Compact Opening Book (classic strong openings for first 2 plies)
+const OPENING_BOOK = {
+  // Initial position (White's 1st move)
+  0: [
+    { from: [6, 4], to: [4, 4] }, // e4
+    { from: [6, 3], to: [4, 3] }, // d4
+    { from: [7, 6], to: [5, 5] }, // Nf3
+    { from: [6, 2], to: [4, 2] }, // c4
+  ],
+  // Black's reply to 1.e4
+  '6,4-4,4': [
+    { from: [1, 4], to: [3, 4] }, // e5
+    { from: [1, 2], to: [3, 2] }, // c5 (Sicilian)
+    { from: [1, 4], to: [2, 4] }, // e6 (French)
+  ],
+  // Black's reply to 1.d4
+  '6,3-4,3': [
+    { from: [1, 3], to: [3, 3] }, // d5
+    { from: [0, 6], to: [2, 5] }, // Nf6
+  ],
+};
+
+function tryOpeningBook(engine, moves) {
+  let bookCandidates = null;
+  if (engine.history.length === 0) {
+    bookCandidates = OPENING_BOOK[0];
+  } else if (engine.history.length === 1) {
+    const first = engine.history[0];
+    const key = `${first.from.row},${first.from.col}-${first.to.row},${first.to.col}`;
+    bookCandidates = OPENING_BOOK[key];
+  }
+  if (!bookCandidates) return null;
+  const pick = bookCandidates[Math.floor(Math.random() * bookCandidates.length)];
+  return (
+    moves.find(
+      (m) =>
+        m.from.row === pick.from[0] &&
+        m.from.col === pick.from[1] &&
+        m.to.row === pick.to[0] &&
+        m.to.col === pick.to[1]
+    ) || null
+  );
+}
+
 export function getBestMove(engine, difficulty = 'medium') {
   const moves = engine.getAllLegalMoves(engine.turn);
   if (moves.length === 0) return null;
+
+  if (difficulty !== 'easy') {
+    const bookMove = tryOpeningBook(engine, moves);
+    if (bookMove) return bookMove;
+  }
 
   const depthMap = { easy: 1, medium: 2, hard: 3 };
   const depth = depthMap[difficulty] ?? 2;

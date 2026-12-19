@@ -88,22 +88,45 @@
         </div>
       </div>
 
-      <div class="status-pill" id="status-pill">
-        <span class="turn-dot white" id="turn-dot"></span>
-        <span id="status-text">白方走棋</span>
+      <div class="center-status-wrap">
+        <div class="status-pill" id="status-pill">
+          <span class="turn-dot white" id="turn-dot"></span>
+          <span id="status-text">白方走棋</span>
+        </div>
+        <div class="chess-clock" id="chess-clock">
+          <span class="clock-side active" id="clock-w">♔ 10:00</span>
+          <span class="clock-sep">|</span>
+          <span class="clock-side" id="clock-b">♚ 10:00</span>
+        </div>
       </div>
 
       <div class="top-actions">
+        <select id="pve-side-select" class="hud-select" title="人机执子方">
+          <option value="w" selected>执白先手</option>
+          <option value="b">执黑后手</option>
+        </select>
         <select id="difficulty-select" class="hud-select" title="AI 难度">
           <option value="easy">AI 简单</option>
           <option value="medium" selected>AI 中等</option>
           <option value="hard">AI 困难</option>
+        </select>
+        <select id="quality-select" class="hud-select" title="画面质量">
+          <option value="high" selected>画质:高</option>
+          <option value="medium">画质:中</option>
+          <option value="low">画质:低</option>
         </select>
         <button id="btn-menu" class="hud-btn">主菜单</button>
         <button id="btn-ambience" class="hud-btn icon-btn" title="中世纪壁炉氛围音开关">🕯️</button>
         <button id="btn-sound" class="hud-btn icon-btn" title="音效开关">🔊</button>
       </div>
     </header>
+
+    <!-- Inline Incoming Draw Offer Banner -->
+    <div id="draw-offer-bar" class="draw-offer-bar hidden">
+      <span>🤝 对手提出和棋请求</span>
+      <button id="btn-draw-accept" class="hud-btn accent">同意和棋</button>
+      <button id="btn-draw-decline" class="hud-btn">继续对战</button>
+    </div>
 
     <!-- Left Floating Controls -->
     <aside class="hud-left game-hud hidden">
@@ -122,7 +145,21 @@
         <div class="btn-col">
           <button id="btn-cinematic" class="hud-btn active">🎬 电影镜头：开</button>
           <button id="btn-undo" class="hud-btn">↶ 悔棋</button>
+          <div id="online-controls" class="btn-grid hidden">
+            <button id="btn-draw-offer" class="hud-btn">🤝 求和</button>
+            <button id="btn-resign" class="hud-btn">🏳️ 认输</button>
+          </div>
           <button id="btn-restart" class="hud-btn accent">⟳ 重新开局</button>
+        </div>
+      </div>
+
+      <div class="panel-section hidden" id="emote-panel">
+        <div class="panel-label">快捷战术信号</div>
+        <div class="btn-grid">
+          <button class="hud-btn emote-btn" data-emote="👍 Good move!">👍 好棋</button>
+          <button class="hud-btn emote-btn" data-emote="⚔️ Watch out!">⚔️ 小心</button>
+          <button class="hud-btn emote-btn" data-emote="🔥 Nice kill!">🔥 漂亮</button>
+          <button class="hud-btn emote-btn" data-emote="🤔 Thinking...">🤔 思考</button>
         </div>
       </div>
 
@@ -136,11 +173,11 @@
     <!-- Right Floating Panel -->
     <aside class="hud-right game-hud hidden">
       <div class="panel-section">
-        <div class="panel-label">白方吃子</div>
+        <div class="panel-label row-between"><span>白方吃子</span><b class="mat-adv" id="mat-white"></b></div>
         <div class="captured-row" id="captured-by-white"></div>
       </div>
       <div class="panel-section">
-        <div class="panel-label">黑方吃子</div>
+        <div class="panel-label row-between"><span>黑方吃子</span><b class="mat-adv" id="mat-black"></b></div>
         <div class="captured-row" id="captured-by-black"></div>
       </div>
       <div class="panel-section history-section">
@@ -150,6 +187,29 @@
         </div>
       </div>
     </aside>
+
+    <!-- Mobile Bottom Dock (only shown on <= 820px screens) -->
+    <nav class="mobile-dock game-hud hidden" id="mobile-dock">
+      <button id="mob-cam" class="hud-btn">🎥 视角</button>
+      <button id="mob-cinematic" class="hud-btn active">🎬 镜头</button>
+      <button id="mob-history" class="hud-btn">📜 棋谱</button>
+      <button id="mob-undo" class="hud-btn">↶ 悔棋</button>
+      <button id="mob-restart" class="hud-btn accent">⟳ 重开</button>
+    </nav>
+
+    <!-- Mobile Slide-Up History & Captured Drawer -->
+    <div id="mobile-drawer" class="mobile-drawer hidden">
+      <div class="mobile-drawer-head">
+        <span>战况与棋谱记录</span>
+        <button id="mob-drawer-close" class="hud-btn">关闭</button>
+      </div>
+      <div class="panel-label row-between"><span>白方吃子</span><b class="mat-adv" id="mob-mat-white"></b></div>
+      <div class="captured-row" id="mob-cap-white"></div>
+      <div class="panel-label row-between" style="margin-top:8px;"><span>黑方吃子</span><b class="mat-adv" id="mob-mat-black"></b></div>
+      <div class="captured-row" id="mob-cap-black"></div>
+      <div class="panel-label" style="margin-top:10px;">棋谱</div>
+      <div class="move-list" id="mob-move-list" style="max-height:180px;"></div>
+    </div>
 
     <!-- Bottom-Center RTS Unit Voice Subtitle Toast -->
     <div id="voice-toast" class="voice-toast hidden">

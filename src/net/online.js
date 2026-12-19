@@ -116,6 +116,22 @@ export class OnlineClient {
     this.send({ type: 'restart' });
   }
 
+  sendResign() {
+    this.send({ type: 'resign' });
+  }
+
+  sendDrawOffer() {
+    this.send({ type: 'draw_offer' });
+  }
+
+  sendDrawResponse(accept) {
+    this.send({ type: accept ? 'draw_accept' : 'draw_decline' });
+  }
+
+  sendEmote(text) {
+    this.send({ type: 'emote', text });
+  }
+
   leaveRoom() {
     this.send({ type: 'leave_room' });
     this.roomCode = null;

@@ -110,12 +110,31 @@ function sendJson(ws, payload) {
   }
 }
 
+function broadcastRoom(room, payload, excludeWs = null) {
+  const targets = [room.players.w, room.players.b, ...room.spectators];
+  for (const client of targets) {
+    if (client && client !== excludeWs) {
+      sendJson(client, payload);
+    }
+  }
+}
+
 function detachClientFromRoom(ws, notify = true) {
   const code = ws.roomCode;
   const side = ws.roomSide;
   if (!code || !rooms.has(code)) return;
 
   const room = rooms.get(code);
+  if (side === 's') {
+    room.spectators.delete(ws);
+    ws.roomCode = null;
+    ws.roomSide = null;
+    if (notify) {
+      broadcastRoom(room, { type: 'spectator_count', count: room.spectators.size });
+    }
+    return;
+  }
+
   if (room.players[side] === ws) {
     room.players[side] = null;
   }
@@ -129,8 +148,7 @@ function detachClientFromRoom(ws, notify = true) {
     sendJson(otherWs, { type: 'opponent_disconnected', code });
   }
 
-  // Delete empty rooms that never had any moves
-  if (!room.players.w && !room.players.b && room.moves.length === 0) {
+  if (!room.players.w && !room.players.b && room.spectators.size === 0 && room.moves.length === 0) {
     rooms.delete(code);
   }
 }
@@ -163,6 +181,7 @@ wss.on('connection', (ws) => {
       const room = {
         code,
         players: { w: ws, b: null },
+        spectators: new Set(),
         moves: [],
         turn: 'w',
         lastActivity: Date.now(),
@@ -182,25 +201,32 @@ wss.on('connection', (ws) => {
         return;
       }
 
-      // Already in this room
       if (ws.roomCode === code) return;
       detachClientFromRoom(ws, true);
 
-      // Assign open slot (prefer 'b', or 'w' if host reconnected)
       let assignedSide = null;
       if (!room.players.b) assignedSide = 'b';
       else if (!room.players.w) assignedSide = 'w';
+      else assignedSide = 's'; // Spectator mode when both seats are filled!
 
-      if (!assignedSide) {
-        sendJson(ws, { type: 'error', message: `房间 ${code} 已满（2/2）` });
-        return;
-      }
-
-      room.players[assignedSide] = ws;
       room.lastActivity = Date.now();
       ws.roomCode = code;
       ws.roomSide = assignedSide;
 
+      if (assignedSide === 's') {
+        room.spectators.add(ws);
+        sendJson(ws, {
+          type: 'game_start',
+          code,
+          side: 's',
+          moves: room.moves,
+          spectators: room.spectators.size,
+        });
+        broadcastRoom(room, { type: 'spectator_count', count: room.spectators.size }, ws);
+        return;
+      }
+
+      room.players[assignedSide] = ws;
       const otherSide = assignedSide === 'w' ? 'b' : 'w';
       const otherWs = room.players[otherSide];
       const bothReady = !!(room.players.w && room.players.b);
@@ -211,11 +237,12 @@ wss.on('connection', (ws) => {
         side: assignedSide,
         moves: room.moves,
         bothReady,
+        spectators: room.spectators.size,
       });
 
       if (bothReady) {
-        sendJson(otherWs, { type: 'game_start', code, side: otherSide, moves: room.moves });
-        sendJson(ws, { type: 'game_start', code, side: assignedSide, moves: room.moves });
+        sendJson(otherWs, { type: 'game_start', code, side: otherSide, moves: room.moves, spectators: room.spectators.size });
+        sendJson(ws, { type: 'game_start', code, side: assignedSide, moves: room.moves, spectators: room.spectators.size });
       }
       return;
     }
@@ -223,7 +250,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'move') {
       const code = ws.roomCode;
       const side = ws.roomSide;
-      if (!code || !rooms.has(code)) return;
+      if (!code || !rooms.has(code) || (side !== 'w' && side !== 'b')) return;
       const room = rooms.get(code);
       if (room.turn !== side) return;
 
@@ -237,22 +264,49 @@ wss.on('connection', (ws) => {
       room.turn = side === 'w' ? 'b' : 'w';
       room.lastActivity = Date.now();
 
-      const otherSide = side === 'w' ? 'b' : 'w';
-      sendJson(room.players[otherSide], { type: 'move', ...moveData });
+      broadcastRoom(room, { type: 'move', ...moveData }, ws);
       return;
     }
 
     if (msg.type === 'restart') {
       const code = ws.roomCode;
       const side = ws.roomSide;
-      if (!code || !rooms.has(code)) return;
+      if (!code || !rooms.has(code) || (side !== 'w' && side !== 'b')) return;
       const room = rooms.get(code);
       room.moves = [];
       room.turn = 'w';
       room.lastActivity = Date.now();
 
-      const otherSide = side === 'w' ? 'b' : 'w';
-      sendJson(room.players[otherSide], { type: 'restart' });
+      broadcastRoom(room, { type: 'restart' }, ws);
+      return;
+    }
+
+    if (msg.type === 'resign') {
+      const code = ws.roomCode;
+      const side = ws.roomSide;
+      if (!code || !rooms.has(code) || (side !== 'w' && side !== 'b')) return;
+      const room = rooms.get(code);
+      broadcastRoom(room, { type: 'resign', by: side }, ws);
+      return;
+    }
+
+    if (msg.type === 'draw_offer' || msg.type === 'draw_accept' || msg.type === 'draw_decline') {
+      const code = ws.roomCode;
+      const side = ws.roomSide;
+      if (!code || !rooms.has(code) || (side !== 'w' && side !== 'b')) return;
+      const room = rooms.get(code);
+      broadcastRoom(room, { type: msg.type, by: side }, ws);
+      return;
+    }
+
+    if (msg.type === 'emote') {
+      const code = ws.roomCode;
+      const side = ws.roomSide;
+      if (!code || !rooms.has(code)) return;
+      const room = rooms.get(code);
+      const text = String(msg.text || '').slice(0, 40);
+      if (!text) return;
+      broadcastRoom(room, { type: 'emote', by: side, text }, ws);
       return;
     }
 
