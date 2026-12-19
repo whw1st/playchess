@@ -88,9 +88,48 @@ const statusText = document.getElementById('status-text');
 const clockWEl = document.getElementById('clock-w');
 const clockBEl = document.getElementById('clock-b');
 
+const pveCtrlRow = document.getElementById('pve-ctrl-row');
 const pveSideSelect = document.getElementById('pve-side-select');
 const difficultySelect = document.getElementById('difficulty-select');
 const qualitySelect = document.getElementById('quality-select');
+
+function closeAllCustomSelects(exceptEl = null) {
+  document.querySelectorAll('.custom-select .cselect-menu').forEach((menu) => {
+    if (menu.parentElement !== exceptEl) menu.classList.add('hidden');
+  });
+}
+
+function setCustomSelectValue(el, val) {
+  el.dataset.value = val;
+  const triggerSpan = el.querySelector('.cselect-trigger span');
+  el.querySelectorAll('.cselect-opt').forEach((opt) => {
+    const isMatch = opt.dataset.val === val;
+    opt.classList.toggle('active', isMatch);
+    if (isMatch && triggerSpan) triggerSpan.textContent = opt.textContent;
+  });
+}
+
+function bindCustomSelect(el, onChange) {
+  const trigger = el.querySelector('.cselect-trigger');
+  const menu = el.querySelector('.cselect-menu');
+  trigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = !menu.classList.contains('hidden');
+    closeAllCustomSelects(el);
+    menu.classList.toggle('hidden', isOpen);
+  });
+  el.querySelectorAll('.cselect-opt').forEach((opt) => {
+    opt.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const val = opt.dataset.val;
+      setCustomSelectValue(el, val);
+      menu.classList.add('hidden');
+      onChange(val);
+    });
+  });
+}
+
+document.addEventListener('click', () => closeAllCustomSelects(null));
 const btnMenu = document.getElementById('btn-menu');
 const btnAmbience = document.getElementById('btn-ambience');
 const btnSound = document.getElementById('btn-sound');
@@ -199,7 +238,7 @@ function handleSquareHover(sq) {
 
 // Auto-select balanced quality on mobile devices for smooth 60fps
 if (window.innerWidth <= 820) {
-  qualitySelect.value = 'medium';
+  setCustomSelectValue(qualitySelect, 'medium');
   scene.setQuality('medium');
 }
 
@@ -391,8 +430,7 @@ function enterGame(mode, side = 'w', initialMoves = null) {
 
   const isPve = mode === 'pve';
   const isOnlinePlayer = mode === 'online' && (side === 'w' || side === 'b');
-  pveSideSelect.style.display = isPve ? 'inline-block' : 'none';
-  difficultySelect.style.display = isPve ? 'inline-block' : 'none';
+  if (pveCtrlRow) pveCtrlRow.style.display = isPve ? 'grid' : 'none';
   btnUndo.style.display = mode === 'online' ? 'none' : 'block';
   mobUndoBtn.style.display = mode === 'online' ? 'none' : 'block';
   onlineControlsEl.classList.toggle('hidden', !isOnlinePlayer);
@@ -1002,8 +1040,8 @@ btnCamReset.addEventListener('click', () => {
   scene.setCameraPreset(def);
 });
 
-pveSideSelect.addEventListener('change', () => {
-  pvePlayerSide = pveSideSelect.value;
+bindCustomSelect(pveSideSelect, (val) => {
+  pvePlayerSide = val;
   if (gameMode === 'pve') {
     modeSubtitle.textContent = `中世纪黑白军团 · 人机对战（${pvePlayerSide === 'w' ? '执白' : '执黑'}）`;
     const cam = pvePlayerSide === 'b' ? 'black' : 'white';
@@ -1013,12 +1051,12 @@ pveSideSelect.addEventListener('change', () => {
   }
 });
 
-difficultySelect.addEventListener('change', () => {
-  aiDifficulty = difficultySelect.value;
+bindCustomSelect(difficultySelect, (val) => {
+  aiDifficulty = val;
 });
 
-qualitySelect.addEventListener('change', () => {
-  scene.setQuality(qualitySelect.value);
+bindCustomSelect(qualitySelect, (val) => {
+  scene.setQuality(val);
 });
 
 btnMenu.addEventListener('click', returnToStartMenu);
