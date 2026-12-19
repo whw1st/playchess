@@ -141,25 +141,43 @@ export class ChessScene {
   }
 
   _initDustMotes() {
-    const count = 90;
+    const count = 85;
     const positions = new Float32Array(count * 3);
     this.dustBase = [];
     for (let i = 0; i < count; i++) {
       const x = (Math.random() - 0.5) * 14;
-      const y = 0.2 + Math.random() * 5.2;
+      const y = 0.25 + Math.random() * 5.0;
       const z = (Math.random() - 0.5) * 14;
       positions[i * 3] = x;
       positions[i * 3 + 1] = y;
       positions[i * 3 + 2] = z;
-      this.dustBase.push({ x, y, z, phase: Math.random() * Math.PI * 2, speed: 0.25 + Math.random() * 0.45 });
+      this.dustBase.push({ x, y, z, phase: Math.random() * Math.PI * 2, speed: 0.22 + Math.random() * 0.4 });
     }
+
+    // Soft circular radial glow sprite texture (eliminates harsh WebGL square points!)
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    grad.addColorStop(0.0, 'rgba(255, 246, 210, 1.0)');
+    grad.addColorStop(0.35, 'rgba(255, 222, 148, 0.55)');
+    grad.addColorStop(0.75, 'rgba(255, 196, 102, 0.14)');
+    grad.addColorStop(1.0, 'rgba(255, 180, 80, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    const spriteTex = new THREE.CanvasTexture(canvas);
+
     const geom = new THREE.BufferGeometry();
     geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const mat = new THREE.PointsMaterial({
-      color: 0xffdf9e,
-      size: 0.055,
+      map: spriteTex,
+      color: 0xffe4a8,
+      size: 0.13,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.dustMotes = new THREE.Points(geom, mat);
