@@ -4,6 +4,7 @@ import { ChessScene } from './scene/ChessScene.js';
 import { chessAudio } from './audio/sound.js';
 import { unitVoices } from './audio/voices.js';
 import { OnlineClient } from './net/online.js';
+import { profileStore } from './store/profile.js';
 
 const UNICODE_PIECES = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const MATERIAL_VAL = { q: 9, r: 5, b: 3, n: 3, p: 1, k: 0 };
@@ -42,12 +43,45 @@ let pendingRemoteMoves = [];
 // Dual 10-minute chess clock
 let clockSec = { w: 600, b: 600 };
 let clockTimer = null;
+let matchStartMs = Date.now();
+let matchRecorded = false;
 
 // DOM elements
+const loadingOverlay = document.getElementById('loading-overlay');
+const loadingBarFill = document.getElementById('loading-bar-fill');
+const webglError = document.getElementById('webgl-error');
 const container = document.getElementById('canvas-container');
 const startMenu = document.getElementById('start-menu');
 const gameHuds = document.querySelectorAll('.game-hud');
 const modeSubtitle = document.getElementById('mode-subtitle');
+
+// Guest profile, tutorial, legal & pause modals
+const startProfileBtn = document.getElementById('start-profile-btn');
+const startNicknameEl = document.getElementById('start-nickname');
+const startStatsMiniEl = document.getElementById('start-stats-mini');
+const profileModal = document.getElementById('profile-modal');
+const inputNickname = document.getElementById('input-nickname');
+const btnSaveNick = document.getElementById('btn-save-nick');
+const statTotalEl = document.getElementById('stat-total');
+const statWinrateEl = document.getElementById('stat-winrate');
+const statStreakEl = document.getElementById('stat-streak');
+const statBestEl = document.getElementById('stat-best');
+const recentMatchesListEl = document.getElementById('recent-matches-list');
+const btnProfileClose = document.getElementById('btn-profile-close');
+
+const btnOpenTutorial = document.getElementById('btn-open-tutorial');
+const tutorialModal = document.getElementById('tutorial-modal');
+const btnTutorialClose = document.getElementById('btn-tutorial-close');
+const btnOpenLegal = document.getElementById('btn-open-legal');
+const legalModal = document.getElementById('legal-modal');
+const btnLegalClose = document.getElementById('btn-legal-close');
+
+const pauseModal = document.getElementById('pause-modal');
+const pauseDesc = document.getElementById('pause-desc');
+const btnPauseResume = document.getElementById('btn-pause-resume');
+const btnPauseCopy = document.getElementById('btn-pause-copy');
+const btnPauseRestart = document.getElementById('btn-pause-restart');
+const btnPauseExit = document.getElementById('btn-pause-exit');
 
 const onlineModal = document.getElementById('online-modal');
 const onlineConnDot = document.getElementById('online-conn-dot');
@@ -55,6 +89,7 @@ const onlineConnText = document.getElementById('online-conn-text');
 const btnOnlineRetry = document.getElementById('btn-online-retry');
 const btnOnlineFallbackPve = document.getElementById('btn-online-fallback-pve');
 const onlineErrorEl = document.getElementById('online-error');
+const inputCreatePassword = document.getElementById('input-create-password');
 const btnCreateRoom = document.getElementById('btn-create-room');
 const createdRoomBox = document.getElementById('created-room-box');
 const roomCodeDisplay = document.getElementById('room-code-display');
@@ -63,6 +98,7 @@ const btnCopyInvite = document.getElementById('btn-copy-invite');
 const btnCancelWait = document.getElementById('btn-cancel-wait');
 const roomWaitText = document.getElementById('room-wait-text');
 const inputRoomCode = document.getElementById('input-room-code');
+const inputJoinPassword = document.getElementById('input-join-password');
 const btnJoinRoom = document.getElementById('btn-join-room');
 const btnOnlineCancel = document.getElementById('btn-online-cancel');
 
@@ -182,10 +218,38 @@ const promoModal = document.getElementById('promotion-modal');
 const gameoverModal = document.getElementById('gameover-modal');
 const gameoverTitle = document.getElementById('gameover-title');
 const gameoverDesc = document.getElementById('gameover-desc');
+const gameoverMeta = document.getElementById('gameover-meta');
+const btnGameoverShare = document.getElementById('btn-gameover-share');
 const btnGameoverReview = document.getElementById('btn-gameover-review');
 const btnGameoverRestart = document.getElementById('btn-gameover-restart');
+const btnGameoverMenu = document.getElementById('btn-gameover-menu');
 
-const scene = new ChessScene(container, handleSquareClick, handleSquareHover);
+function checkWebGLSupport() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl'));
+  } catch {
+    return false;
+  }
+}
+
+if (loadingBarFill) loadingBarFill.style.width = '45%';
+
+if (!checkWebGLSupport()) {
+  if (loadingOverlay) loadingOverlay.classList.add('hidden');
+  if (webglError) webglError.classList.remove('hidden');
+  throw new Error('WebGL not supported');
+}
+
+let scene;
+try {
+  scene = new ChessScene(container, handleSquareClick, handleSquareHover);
+} catch (err) {
+  if (loadingOverlay) loadingOverlay.classList.add('hidden');
+  if (webglError) webglError.classList.remove('hidden');
+  throw err;
+}
+if (loadingBarFill) loadingBarFill.style.width = '80%';
 
 function squareCoordLabel(sq) {
   return `${FILES[sq.col].toUpperCase()}${8 - sq.row}`;
@@ -489,11 +553,14 @@ function returnToStartMenu() {
   promoModal.classList.add('hidden');
   gameoverModal.classList.add('hidden');
   onlineModal.classList.add('hidden');
+  pauseModal.classList.add('hidden');
+  restartModal.classList.add('hidden');
   drawOfferBar.classList.add('hidden');
   mobDrawer.classList.add('hidden');
   clearSelection();
   showGameHUD(false);
   startMenu.classList.remove('hidden');
+  refreshProfileUI();
   engine.reset();
   scene.syncBoard(engine, false);
   scene.setMenuMode(true);
@@ -787,9 +854,74 @@ function updateUI() {
   mobMoveListEl.scrollTop = mobMoveListEl.scrollHeight;
 }
 
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function refreshProfileUI() {
+  const nick = profileStore.getNickname();
+  const s = profileStore.getStats();
+  if (startNicknameEl) startNicknameEl.textContent = nick;
+  if (startStatsMiniEl) startStatsMiniEl.textContent = `${s.total} 场 · 胜率 ${s.winRate}%`;
+  if (inputNickname) inputNickname.value = nick;
+  if (statTotalEl) statTotalEl.textContent = String(s.total);
+  if (statWinrateEl) statWinrateEl.textContent = `${s.winRate}%`;
+  if (statStreakEl) statStreakEl.textContent = String(s.streak);
+  if (statBestEl) statBestEl.textContent = String(s.bestStreak);
+
+  if (recentMatchesListEl) {
+    const list = profileStore.getRecentMatches();
+    if (list.length === 0) {
+      recentMatchesListEl.innerHTML = '<div class="empty-history">暂无已完成对局</div>';
+    } else {
+      recentMatchesListEl.innerHTML = list
+        .map((m, idx) => {
+          const tagCls = m.outcome === 'win' ? 'win' : m.outcome === 'loss' ? 'loss' : 'draw';
+          const tagText = m.outcome === 'win' ? '胜' : m.outcome === 'loss' ? '负' : '和';
+          const copyBtn = m.pgn
+            ? `<button type="button" class="mini-link-btn recent-copy-btn" data-idx="${idx}">复制棋谱</button>`
+            : '';
+          return `<div class="recent-item"><span class="recent-tag ${tagCls}">${tagText}</span><div class="recent-info"><b>${escapeHtml(m.mode)} · ${m.movesCount}步</b><span>${escapeHtml(m.time)} · ${escapeHtml(m.reason)}</span></div>${copyBtn}</div>`;
+        })
+        .join('');
+    }
+  }
+}
+
 function showGameOver(status) {
+  const durationSec = Math.max(1, Math.round((Date.now() - matchStartMs) / 1000));
+  const movesCount = engine.history.length;
+
   gameoverTitle.textContent = status.winner === 'w' ? '白方获胜' : status.winner === 'b' ? '黑方获胜' : '和棋';
   gameoverDesc.textContent = status.message;
+
+  if (!matchRecorded && !(gameMode === 'online' && onlineSide === 's')) {
+    matchRecorded = true;
+    let outcome = 'draw';
+    if (status.winner) {
+      if (gameMode === 'pve') outcome = status.winner === pvePlayerSide ? 'win' : 'loss';
+      else if (gameMode === 'online') outcome = status.winner === onlineSide ? 'win' : 'loss';
+      else outcome = 'win';
+    }
+    profileStore.recordMatch({
+      mode: gameMode,
+      outcome,
+      reason: status.message,
+      movesCount,
+      durationSec,
+      pgn: buildPgnText(),
+    });
+    refreshProfileUI();
+  }
+
+  const stats = profileStore.getStats();
+  if (gameoverMeta) {
+    gameoverMeta.textContent = `共 ${movesCount} 步 · 用时 ${formatClock(durationSec)} · 当前连胜 ${stats.streak}`;
+  }
   gameoverModal.classList.remove('hidden');
 }
 
@@ -798,12 +930,15 @@ function resetGame() {
   aiThinking = false;
   isAnimatingMove = false;
   matchForceOver = false;
+  matchRecorded = false;
+  matchStartMs = Date.now();
   pendingPromotionMoves = null;
   pendingRemoteMoves = [];
   lastRenderedTurnNum = 1;
   clockSec = { w: 600, b: 600 };
   promoModal.classList.add('hidden');
   gameoverModal.classList.add('hidden');
+  pauseModal.classList.add('hidden');
   drawOfferBar.classList.add('hidden');
   clearSelection();
   engine.reset();
@@ -941,6 +1076,8 @@ document.getElementById('menu-online').addEventListener('click', () => {
   showOnlineError('');
   createdRoomBox.classList.add('hidden');
   inputRoomCode.value = '';
+  if (inputCreatePassword) inputCreatePassword.value = '';
+  if (inputJoinPassword) inputJoinPassword.value = '';
   onlineModal.classList.remove('hidden');
   checkOnlineServerStatus();
 });
@@ -955,7 +1092,8 @@ btnCreateRoom.addEventListener('click', async () => {
   showOnlineError('');
   btnCreateRoom.disabled = true;
   try {
-    await onlineClient.createRoom();
+    const pw = inputCreatePassword ? inputCreatePassword.value.trim() : '';
+    await onlineClient.createRoom(pw);
   } catch (err) {
     showOnlineError(err.message || '创建房间失败');
   } finally {
@@ -1011,7 +1149,8 @@ btnJoinRoom.addEventListener('click', async () => {
   showOnlineError('');
   btnJoinRoom.disabled = true;
   try {
-    await onlineClient.joinRoom(code);
+    const pw = inputJoinPassword ? inputJoinPassword.value.trim() : '';
+    await onlineClient.joinRoom(code, pw);
   } catch (err) {
     showOnlineError(err.message || '加入房间失败');
   } finally {
@@ -1078,14 +1217,72 @@ bindCustomSelect(qualitySelect, (val) => {
   scene.setQuality(val);
 });
 
-const handleReturnMenu = () => {
-  if (engine.history.length > 0 && !matchForceOver && !engine.getGameStatus().over) {
-    if (!window.confirm('当前对局正在进行中，确定要返回主菜单吗？')) return;
+const openPauseMenu = () => {
+  if (pauseDesc) {
+    if (engine.history.length > 0 && !matchForceOver && !engine.getGameStatus().over) {
+      pauseDesc.textContent = '当前对局正在进行中，离开后进度将不会保留，建议先复制棋谱。';
+    } else {
+      pauseDesc.textContent = '你可以随时继续当前对局，或返回主菜单切换游戏模式。';
+    }
   }
-  returnToStartMenu();
+  pauseModal.classList.remove('hidden');
 };
-btnMenu.addEventListener('click', handleReturnMenu);
-if (mobMenuBtn) mobMenuBtn.addEventListener('click', handleReturnMenu);
+btnMenu.addEventListener('click', openPauseMenu);
+if (mobMenuBtn) mobMenuBtn.addEventListener('click', openPauseMenu);
+
+btnPauseResume?.addEventListener('click', () => pauseModal.classList.add('hidden'));
+btnPauseCopy?.addEventListener('click', copyMoveHistory);
+btnPauseRestart?.addEventListener('click', () => {
+  pauseModal.classList.add('hidden');
+  handleRestartClick();
+});
+btnPauseExit?.addEventListener('click', () => {
+  pauseModal.classList.add('hidden');
+  returnToStartMenu();
+});
+
+// Guest Profile, Tutorial & Legal Modals
+startProfileBtn?.addEventListener('click', () => {
+  chessAudio.playMenuClick();
+  refreshProfileUI();
+  profileModal.classList.remove('hidden');
+});
+btnSaveNick?.addEventListener('click', () => {
+  const val = inputNickname?.value.trim();
+  if (!val) return;
+  profileStore.setNickname(val);
+  refreshProfileUI();
+  showBannerToast('档案已更新', `欢迎回来，${profileStore.getNickname()}`);
+});
+btnProfileClose?.addEventListener('click', () => profileModal.classList.add('hidden'));
+recentMatchesListEl?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.recent-copy-btn');
+  if (!btn) return;
+  const idx = Number(btn.dataset.idx);
+  const item = profileStore.getRecentMatches()[idx];
+  if (!item?.pgn) return;
+  try {
+    await navigator.clipboard.writeText(item.pgn);
+    btn.textContent = '✓ 已复制';
+    setTimeout(() => { btn.textContent = '复制棋谱'; }, 1500);
+  } catch {
+    window.prompt('复制棋谱：', item.pgn);
+  }
+});
+
+btnOpenTutorial?.addEventListener('click', () => {
+  chessAudio.playMenuClick();
+  tutorialModal.classList.remove('hidden');
+});
+btnTutorialClose?.addEventListener('click', () => {
+  profileStore.markTutorialSeen();
+  tutorialModal.classList.add('hidden');
+});
+btnOpenLegal?.addEventListener('click', () => {
+  chessAudio.playMenuClick();
+  legalModal.classList.remove('hidden');
+});
+btnLegalClose?.addEventListener('click', () => legalModal.classList.add('hidden'));
 
 btnAmbience.addEventListener('click', () => {
   const next = !chessAudio.ambienceEnabled;
@@ -1219,6 +1416,30 @@ btnRestartConfirm.addEventListener('click', executeConfirmedRestart);
 btnRestartCancel.addEventListener('click', () => restartModal.classList.add('hidden'));
 btnGameoverRestart.addEventListener('click', executeConfirmedRestart);
 btnGameoverReview.addEventListener('click', () => gameoverModal.classList.add('hidden'));
+btnGameoverMenu?.addEventListener('click', () => {
+  gameoverModal.classList.add('hidden');
+  returnToStartMenu();
+});
+btnGameoverShare?.addEventListener('click', async () => {
+  const s = profileStore.getStats();
+  const modeLabel = gameMode === 'pve' ? '人机对战' : gameMode === 'online' ? '联机对战' : '本地双人';
+  const dur = Math.max(1, Math.round((Date.now() - matchStartMs) / 1000));
+  const shareText = [
+    '【PlayChess 3D · 中世纪国际象棋战报】',
+    `指挥官：${profileStore.getNickname()}`,
+    `模式：${modeLabel}｜结果：${gameoverTitle.textContent}（${gameoverDesc.textContent}）`,
+    `对局数据：共 ${engine.history.length} 步 · 用时 ${formatClock(dur)} · 胜率 ${s.winRate}% · 连胜 ${s.streak}`,
+    '在线来战：https://playchess.makeagent.cn/',
+  ].join('\n');
+  try {
+    await navigator.clipboard.writeText(shareText);
+    btnGameoverShare.textContent = '✓ 已复制战报';
+    setTimeout(() => { btnGameoverShare.textContent = '分享战绩'; }, 1800);
+    showBannerToast('战绩卡片', '已复制战绩分享文案，快发给好友吧！');
+  } catch {
+    window.prompt('复制以下战绩卡片：', shareText);
+  }
+});
 
 // Copy & Export PGN handlers
 btnCopyPgn.addEventListener('click', copyMoveHistory);
@@ -1248,9 +1469,29 @@ window.addEventListener('keydown', (e) => {
       scene.skipActiveCamera();
     }
   } else if (e.key === 'Escape') {
-    clearSelection();
-    restartModal.classList.add('hidden');
-    mobDrawer.classList.add('hidden');
+    const anyModalOpen =
+      !pauseModal.classList.contains('hidden') ||
+      !restartModal.classList.contains('hidden') ||
+      !profileModal.classList.contains('hidden') ||
+      !tutorialModal.classList.contains('hidden') ||
+      !legalModal.classList.contains('hidden') ||
+      !mobDrawer.classList.contains('hidden');
+    if (anyModalOpen) {
+      pauseModal.classList.add('hidden');
+      restartModal.classList.add('hidden');
+      profileModal.classList.add('hidden');
+      tutorialModal.classList.add('hidden');
+      legalModal.classList.add('hidden');
+      mobDrawer.classList.add('hidden');
+    } else if (selectedSquare) {
+      clearSelection();
+    } else if (
+      inActiveMatch &&
+      promoModal.classList.contains('hidden') &&
+      gameoverModal.classList.contains('hidden')
+    ) {
+      openPauseMenu();
+    }
   } else if ((e.key === 'r' || e.key === 'R') && inActiveMatch) {
     const def = getDefaultCameraPreset();
     setActiveCamButton(def, true);
@@ -1270,6 +1511,16 @@ window.addEventListener('keydown', (e) => {
 scene.syncBoard(engine, false);
 scene.setMenuMode(true);
 updateUI();
+refreshProfileUI();
+
+// Finish loading progress bar smoothly
+if (loadingBarFill) loadingBarFill.style.width = '100%';
+if (loadingOverlay) {
+  setTimeout(() => {
+    loadingOverlay.classList.add('fade-out');
+    setTimeout(() => loadingOverlay.classList.add('hidden'), 380);
+  }, 220);
+}
 
 // Auto-join if opened via invite link (?room=XXXX)
 const urlRoom = new URLSearchParams(window.location.search).get('room');
@@ -1282,4 +1533,11 @@ if (urlRoom) {
       showOnlineError(err.message || '自动加入房间失败');
     });
   }
+} else if (!profileStore.isTutorialSeen()) {
+  // Show 30-second quick start tutorial once on first visit
+  setTimeout(() => {
+    if (!inActiveMatch && onlineModal.classList.contains('hidden')) {
+      tutorialModal.classList.remove('hidden');
+    }
+  }, 680);
 }

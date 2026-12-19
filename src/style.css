@@ -154,16 +154,237 @@ body {
   color: var(--delta-cyan);
 }
 
-.start-author {
+/* ================= LOADING OVERLAY ================= */
+.loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: #141110;
+  transition: opacity 0.4s ease;
+}
+
+.loading-overlay.fade-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.loading-crest {
+  font-size: 42px;
+  color: var(--accent-gold);
+}
+
+.loading-title {
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+
+.loading-bar {
+  width: 200px;
+  height: 3px;
+  border-radius: 3px;
+  background: rgba(212, 176, 106, 0.2);
+  overflow: hidden;
+}
+
+.loading-bar i {
+  display: block;
+  width: 65%;
+  height: 100%;
+  background: var(--accent-gold);
+  transition: width 0.35s ease;
+}
+
+/* ================= START MENU PROFILE & FOOTER ================= */
+.start-profile-pill {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: rgba(20, 16, 14, 0.52);
+  border: 1px solid var(--border-gold);
+  border-radius: 10px;
+  color: var(--text-main);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.start-profile-pill:hover {
+  background: rgba(38, 30, 26, 0.72);
+  border-color: var(--accent-gold);
+}
+
+.profile-avatar {
+  font-size: 20px;
+  color: var(--accent-gold);
+}
+
+.profile-meta {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  gap: 2px;
+}
+
+.profile-meta strong {
+  font-size: 13px;
+}
+
+.profile-meta span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.start-footer {
   position: fixed;
   left: 50%;
-  bottom: 22px;
+  bottom: 20px;
   transform: translateX(-50%);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  color: rgba(243, 234, 220, 0.82);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: rgba(243, 234, 220, 0.78);
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+  white-space: nowrap;
+}
+
+.footer-dot {
+  opacity: 0.4;
+}
+
+.footer-link {
+  background: none;
+  border: none;
+  color: var(--accent-gold);
+  font-size: 12px;
+  cursor: pointer;
+  letter-spacing: 0.06em;
+}
+
+.footer-link:hover {
+  text-decoration: underline;
+}
+
+.online-join-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Profile, Tutorial, Legal, Gameover Meta */
+.profile-card {
+  width: min(420px, 92vw);
+}
+
+.profile-nick-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.stat-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(212, 176, 106, 0.22);
+  border-radius: 8px;
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.stat-box b {
+  font-size: 18px;
+  color: var(--accent-gold);
+}
+
+.stat-box span {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.recent-list {
+  max-height: 165px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.recent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11.5px;
+}
+
+.recent-badge {
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+}
+
+.recent-badge.win { background: rgba(44, 240, 184, 0.2); color: #2cf0b8; }
+.recent-badge.loss { background: rgba(255, 77, 90, 0.2); color: #ff7b85; }
+.recent-badge.draw { background: rgba(212, 176, 106, 0.2); color: #ffd564; }
+
+.tutorial-steps,
+.legal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.tut-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.tut-item b {
+  color: var(--accent-gold);
+  font-size: 13px;
+}
+
+.gameover-meta {
+  font-size: 12px;
+  color: var(--accent-gold);
+  margin-bottom: 14px;
 }
 
 /* ================= RTS UNIT VOICE SUBTITLE TOAST (Unified Border + High Translucency) ================= */

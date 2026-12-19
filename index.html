@@ -3,14 +3,49 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>3D 国际象棋 · 中世纪黑白对弈</title>
+    <title>PlayChess 3D · 中世纪国际象棋</title>
+    <meta name="description" content="PlayChess 3D — 3D 实木立体棋盘中世纪国际象棋，支持人机对战、本地双人与跨设备实时联机。" />
+    <meta property="og:title" content="PlayChess 3D · 中世纪国际象棋" />
+    <meta property="og:description" content="立体磨损实木棋盘 · 中世纪军团角色 · 跨设备实时联机对弈" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://playchess.makeagent.cn/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <!-- Initial Loading Overlay -->
+    <div id="loading-overlay" class="loading-overlay">
+      <div class="loading-card">
+        <div class="loading-crest">♛</div>
+        <div class="loading-title">正在初始化 3D 中世纪战场...</div>
+        <div class="loading-bar"><i id="loading-bar-fill"></i></div>
+      </div>
+    </div>
+
+    <!-- WebGL Unsupported Fallback -->
+    <div id="webgl-error" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <h3>当前浏览器不支持 3D WebGL</h3>
+        <p>请升级至最新版 Chrome / Edge / Safari，或在浏览器设置中开启硬件加速后刷新重试。</p>
+        <div class="modal-actions">
+          <button onclick="location.reload()" class="hud-btn accent">刷新重试</button>
+        </div>
+      </div>
+    </div>
+
     <div id="canvas-container"></div>
 
     <!-- Start Screen Overlay (3 Vertically Stacked Options) -->
     <div id="start-menu" class="start-overlay">
+      <!-- Top-Right Guest Profile & Stats Pill -->
+      <button id="start-profile-btn" class="start-profile-pill" title="查看个人战绩与最近对局">
+        <span class="profile-avatar">♛</span>
+        <div class="profile-meta">
+          <strong id="start-nickname">指挥官</strong>
+          <span id="start-stats-mini">0 场 · 胜率 0%</span>
+        </div>
+      </button>
+
       <div class="start-content">
         <div class="start-tag">MEDIEVAL TACTICAL CHESS // 3D</div>
         <h1 class="start-title">中世纪 3D 国际象棋</h1>
@@ -45,7 +80,13 @@
           </button>
         </div>
       </div>
-      <div class="start-author">作者：JOE</div>
+      <div class="start-footer">
+        <span>作者：JOE · v1.0.0</span>
+        <span class="footer-dot">·</span>
+        <button id="btn-open-tutorial" class="footer-link">新手指南</button>
+        <span class="footer-dot">·</span>
+        <button id="btn-open-legal" class="footer-link">隐私与服务说明</button>
+      </div>
     </div>
 
     <!-- Online Lobby Modal (Cross-Device WebSocket Multiplayer) -->
@@ -63,10 +104,11 @@
         <div id="online-error" class="online-error hidden"></div>
 
         <div class="online-block">
+          <input id="input-create-password" class="hud-input" type="password" placeholder="可选：设置私人房间密码（留空为公开）" maxlength="16" />
           <button id="btn-create-room" class="hud-btn accent full-w">创建房间（我方执白）</button>
           <div id="created-room-box" class="room-code-box hidden">
             <span>房间号（发给好友）：</span>
-            <strong id="room-code-display">----</strong>
+            <strong id="room-code-display">------</strong>
             <div class="btn-grid" style="margin-top:4px;">
               <button id="btn-copy-code" class="hud-btn">复制房间号</button>
               <button id="btn-copy-invite" class="hud-btn">复制邀请链接</button>
@@ -81,9 +123,12 @@
 
         <div class="online-divider">或加入好友房间</div>
 
-        <div class="online-join-row">
-          <input id="input-room-code" class="hud-input" type="text" placeholder="输入房间号 (如 4829)" maxlength="8" />
-          <button id="btn-join-room" class="hud-btn">加入（执黑）</button>
+        <div class="online-join-col">
+          <div class="online-join-row">
+            <input id="input-room-code" class="hud-input" type="text" placeholder="输入6位房间号" maxlength="8" />
+            <button id="btn-join-room" class="hud-btn">加入（执黑）</button>
+          </div>
+          <input id="input-join-password" class="hud-input" type="password" placeholder="如房间有密码请在此输入（选填）" maxlength="16" />
         </div>
 
         <div class="modal-actions" style="margin-top: 16px;">
@@ -308,15 +353,86 @@
       </div>
     </div>
 
+    <!-- Unified In-Game Pause / Exit Menu Modal -->
+    <div id="pause-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <h3>对局菜单</h3>
+        <p id="pause-desc">你可以随时继续当前对局，或保存棋谱后返回主菜单。</p>
+        <div class="btn-col" style="gap:8px;">
+          <button id="btn-pause-resume" class="hud-btn accent">继续对局</button>
+          <button id="btn-pause-copy" class="hud-btn">复制当前棋谱 (PGN)</button>
+          <button id="btn-pause-restart" class="hud-btn">重新开始本局</button>
+          <button id="btn-pause-exit" class="hud-btn">确认返回主菜单</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Guest Profile & Match History Modal -->
+    <div id="profile-modal" class="modal-backdrop hidden">
+      <div class="modal-card profile-card">
+        <h3>指挥官档案与战绩</h3>
+        <div class="profile-nick-row">
+          <input id="input-nickname" class="hud-input" type="text" maxlength="16" placeholder="输入昵称" />
+          <button id="btn-save-nick" class="hud-btn accent">保存昵称</button>
+        </div>
+        <div class="stats-grid" id="profile-stats-grid">
+          <div class="stat-box"><b id="stat-total">0</b><span>总场次</span></div>
+          <div class="stat-box"><b id="stat-winrate">0%</b><span>胜率</span></div>
+          <div class="stat-box"><b id="stat-streak">0</b><span>当前连胜</span></div>
+          <div class="stat-box"><b id="stat-best">0</b><span>最高连胜</span></div>
+        </div>
+        <div class="panel-label" style="text-align:left;margin-top:12px;">最近对局记录（本地保存）</div>
+        <div id="recent-matches-list" class="recent-list">
+          <div class="empty-history">暂无已完成对局</div>
+        </div>
+        <div class="modal-actions" style="margin-top:14px;">
+          <button id="btn-profile-close" class="hud-btn">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 30-Second Quick Start Tutorial Modal -->
+    <div id="tutorial-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <h3>30 秒快速上手指南</h3>
+        <div class="tutorial-steps">
+          <div class="tut-item"><b>1. 走子与落点预览</b><span>点击己方棋子，悬停任意格子可见<b>蓝色虚影（可走）</b>或<b>红色轮廓（超出范围）</b>，吃子目标标红圈。</span></div>
+          <div class="tut-item"><b>2. 360° 自由视角</b><span>左/右键拖拽或单指滑动自由环绕棋盘，滚轮缩放，按 <code>Q/E</code> 旋转，按 <code>R</code> 一键复位，特写镜头可按空格跳过。</span></div>
+          <div class="tut-item"><b>3. 棋钟与跨设备联机</b><span>默认 10 分钟快棋（动画与断线自动暂停），创建 6 位联机房间号并复制链接即可邀请好友手机/电脑同步开战。</span></div>
+        </div>
+        <div class="modal-actions" style="margin-top:14px;">
+          <button id="btn-tutorial-close" class="hud-btn accent">知道了，开始对弈</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Privacy Policy & Service Terms Modal -->
+    <div id="legal-modal" class="modal-backdrop hidden">
+      <div class="modal-card" style="text-align:left;">
+        <h3 style="text-align:center;">隐私政策与服务说明</h3>
+        <div class="legal-body">
+          <p><b>1. 本地数据存储：</b>游客昵称、战绩统计与最近对局记录仅保存在您本机浏览器的 <code>localStorage</code> 中，随时可通过清除浏览器缓存彻底删除。</p>
+          <p><b>2. 联机房间数据：</b>跨设备联机房间仅在服务器内存中临时维护当前对局走法，所有玩家离开或空闲超过 30 分钟后自动销毁，不留存任何个人身份信息。</p>
+          <p><b>3. 版权与反馈：</b>PlayChess 3D v1.0.0 · 作者：JOE · 部署于 <code>playchess.makeagent.cn</code>。如遇问题或有合作建议，欢迎通过 GitHub 仓库提交 Issue。</p>
+        </div>
+        <div class="modal-actions" style="margin-top:14px;">
+          <button id="btn-legal-close" class="hud-btn">关闭</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Game Over Banner -->
     <div id="gameover-modal" class="modal-backdrop hidden">
       <div class="modal-card">
         <h3 id="gameover-title">对局结束</h3>
         <p id="gameover-desc"></p>
-        <div class="modal-actions">
-          <button id="btn-gameover-copy" class="hud-btn">📋 复制棋谱</button>
+        <div id="gameover-meta" class="gameover-meta"></div>
+        <div class="modal-actions" style="flex-wrap:wrap;">
+          <button id="btn-gameover-share" class="hud-btn accent">分享战绩</button>
+          <button id="btn-gameover-copy" class="hud-btn">复制棋谱</button>
           <button id="btn-gameover-review" class="hud-btn">查看棋盘</button>
-          <button id="btn-gameover-restart" class="hud-btn accent">再来一局</button>
+          <button id="btn-gameover-restart" class="hud-btn">再来一局</button>
+          <button id="btn-gameover-menu" class="hud-btn">返回主菜单</button>
         </div>
       </div>
     </div>

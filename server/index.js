@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 
@@ -26,12 +27,29 @@ const MIME_TYPES = {
 
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg']);
 
+const SERVER_START_MS = Date.now();
+let totalMatchesStarted = 0;
+
 function serveStatic(req, res) {
   const urlPath = (req.url || '/').split('?')[0];
 
   if (urlPath === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('ok\n');
+    return;
+  }
+
+  if (urlPath === '/api/stats') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(
+      JSON.stringify({
+        status: 'ok',
+        onlineClients: wss.clients.size,
+        activeRooms: rooms.size,
+        totalMatchesStarted,
+        uptimeSec: Math.floor((Date.now() - SERVER_START_MS) / 1000),
+      })
+    );
     return;
   }
 
@@ -95,13 +113,44 @@ const wss = new WebSocketServer({ server, path: '/ws' });
  * }>
  */
 const rooms = new Map();
+const ipConnCount = new Map();
+const ipRoomCreateLog = new Map();
+
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const MAX_ROOMS = 500;
+const MAX_CONN_PER_IP = 12;
+const MAX_ROOMS_PER_MIN_PER_IP = 8;
 
 function generateRoomCode() {
-  for (let i = 0; i < 50; i++) {
-    const code = String(Math.floor(1000 + Math.random() * 9000));
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const bytes = crypto.randomBytes(6);
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += ROOM_ALPHABET[bytes[i] % ROOM_ALPHABET.length];
+    }
     if (!rooms.has(code)) return code;
   }
-  return String(Math.floor(100000 + Math.random() * 900000));
+  return crypto.randomBytes(4).toString('hex').toUpperCase();
+}
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.length > 0) return fwd.split(',')[0].trim();
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function canCreateRoom(ip) {
+  if (rooms.size >= MAX_ROOMS) return false;
+  const now = Date.now();
+  const list = (ipRoomCreateLog.get(ip) || []).filter((ts) => now - ts < 60_000);
+  if (list.length >= MAX_ROOMS_PER_MIN_PER_IP) return false;
+  list.push(now);
+  ipRoomCreateLog.set(ip, list);
+  return true;
+}
+
+function isValidCoord(c) {
+  return c && Number.isInteger(c.row) && Number.isInteger(c.col) && c.row >= 0 && c.row <= 7 && c.col >= 0 && c.col <= 7;
 }
 
 function sendJson(ws, payload) {
@@ -153,8 +202,18 @@ function detachClientFromRoom(ws, notify = true) {
   }
 }
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+  const clientIp = getClientIp(req);
+  const currentConns = ipConnCount.get(clientIp) || 0;
+  if (currentConns >= MAX_CONN_PER_IP) {
+    sendJson(ws, { type: 'error', message: '当前网络并发连接数过多，请稍后再试' });
+    ws.close(1008, 'Rate limit');
+    return;
+  }
+  ipConnCount.set(clientIp, currentConns + 1);
+
   ws.isAlive = true;
+  ws.clientIp = clientIp;
   ws.roomCode = null;
   ws.roomSide = null;
 
@@ -176,28 +235,40 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'create_room') {
+      if (!canCreateRoom(ws.clientIp)) {
+        sendJson(ws, { type: 'error', message: '创建房间过于频繁，请稍等一分钟后再试' });
+        return;
+      }
       detachClientFromRoom(ws, true);
       const code = generateRoomCode();
+      const password = String(msg.password || '').trim().slice(0, 16);
       const room = {
         code,
+        password,
         players: { w: ws, b: null },
         spectators: new Set(),
         moves: [],
         turn: 'w',
+        startedOnce: false,
         lastActivity: Date.now(),
       };
       rooms.set(code, room);
       ws.roomCode = code;
       ws.roomSide = 'w';
-      sendJson(ws, { type: 'room_created', code, side: 'w' });
+      sendJson(ws, { type: 'room_created', code, side: 'w', hasPassword: !!password });
       return;
     }
 
     if (msg.type === 'join_room') {
       const code = String(msg.code || '').trim().toUpperCase();
+      const password = String(msg.password || '').trim().slice(0, 16);
       const room = rooms.get(code);
       if (!room) {
-        sendJson(ws, { type: 'error', message: `未找到房间 ${code}，请检查房间号是否正确` });
+        sendJson(ws, { type: 'error', message: `未找到房间 ${code}，请检查房间号是否正确或已过期` });
+        return;
+      }
+      if (room.password && room.password !== password) {
+        sendJson(ws, { type: 'error', message: '房间密码错误，请输入正确密码后重试' });
         return;
       }
 
@@ -241,6 +312,10 @@ wss.on('connection', (ws) => {
       });
 
       if (bothReady) {
+        if (!room.startedOnce) {
+          room.startedOnce = true;
+          totalMatchesStarted++;
+        }
         sendJson(otherWs, { type: 'game_start', code, side: otherSide, moves: room.moves, spectators: room.spectators.size });
         sendJson(ws, { type: 'game_start', code, side: assignedSide, moves: room.moves, spectators: room.spectators.size });
       }
@@ -251,6 +326,7 @@ wss.on('connection', (ws) => {
       const code = ws.roomCode;
       const side = ws.roomSide;
       if (!code || !rooms.has(code) || (side !== 'w' && side !== 'b')) return;
+      if (!isValidCoord(msg.from) || !isValidCoord(msg.to)) return;
       const room = rooms.get(code);
       if (room.turn !== side) return;
 
@@ -316,6 +392,9 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    const cnt = ipConnCount.get(ws.clientIp) || 0;
+    if (cnt <= 1) ipConnCount.delete(ws.clientIp);
+    else ipConnCount.set(ws.clientIp, cnt - 1);
     detachClientFromRoom(ws, true);
   });
 });

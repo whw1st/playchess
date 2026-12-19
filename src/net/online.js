@@ -93,14 +93,14 @@ export class OnlineClient {
     }
   }
 
-  async createRoom() {
+  async createRoom(password = '') {
     await this.connect();
-    this.send({ type: 'create_room' });
+    this.send({ type: 'create_room', password });
   }
 
-  async joinRoom(code) {
+  async joinRoom(code, password = '') {
     await this.connect();
-    this.send({ type: 'join_room', code });
+    this.send({ type: 'join_room', code, password });
   }
 
   sendMove(move) {
