@@ -30,6 +30,26 @@ const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg']);
 const SERVER_START_MS = Date.now();
 const DATA_DIR = path.resolve(__dirname, 'data');
 const STATS_FILE = path.join(DATA_DIR, 'stats.json');
+const SESSION_TTL_MS = 45 * 1000;
+const activeSessions = new Map(); // sessionId -> lastSeenMs
+
+function pruneSessions(now = Date.now()) {
+  for (const [sid, ts] of activeSessions.entries()) {
+    if (now - ts > SESSION_TTL_MS) activeSessions.delete(sid);
+  }
+}
+
+function touchSession(sid) {
+  const clean = String(sid || '').trim().slice(0, 64);
+  if (!clean) return;
+  if (!activeSessions.has(clean) && activeSessions.size >= 10000) return;
+  activeSessions.set(clean, Date.now());
+}
+
+function getOnlineCount() {
+  pruneSessions();
+  return Math.max(activeSessions.size, wss.clients.size);
+}
 
 const persisted = {
   peakOnline: 0,
@@ -124,9 +144,13 @@ function serveStatic(req, res) {
   }
 
   if (urlPath === '/api/stats' && req.method === 'GET') {
+    const queryStr = (req.url || '').split('?')[1] || '';
+    const sid = new URLSearchParams(queryStr).get('sid');
+    if (sid) touchSession(sid);
+
     const { activePlayers, activeSpectators } = getLiveRoomCounts();
     const { byWins, byStreak } = buildLeaderboards();
-    const onlineClients = wss.clients.size;
+    const onlineClients = getOnlineCount();
     if (onlineClients > persisted.peakOnline) {
       persisted.peakOnline = onlineClients;
       scheduleSaveStats();
@@ -147,6 +171,37 @@ function serveStatic(req, res) {
         streakLeaderboard: byStreak,
       })
     );
+    return;
+  }
+
+  if ((urlPath === '/api/heartbeat' || urlPath === '/api/leave') && req.method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 1024) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        const data = JSON.parse(body || '{}');
+        const sid = String(data.sessionId || '').trim().slice(0, 64);
+        if (sid) {
+          if (urlPath === '/api/leave') {
+            activeSessions.delete(sid);
+          } else {
+            touchSession(sid);
+            const onlineClients = getOnlineCount();
+            if (onlineClients > persisted.peakOnline) {
+              persisted.peakOnline = onlineClients;
+              scheduleSaveStats();
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed beacon/heartbeat
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ status: 'ok', onlineClients: getOnlineCount() }));
+    });
     return;
   }
 
@@ -569,7 +624,8 @@ const heartbeatInterval = setInterval(() => {
     ws.ping();
   });
 
-  // Clean up rooms idle for > 30 minutes
+  // Clean up expired presence sessions and rooms idle for > 30 minutes
+  pruneSessions(now);
   for (const [code, room] of rooms.entries()) {
     if (!room.players.w && !room.players.b && now - room.lastActivity > 30 * 60 * 1000) {
       rooms.delete(code);

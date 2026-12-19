@@ -1275,6 +1275,34 @@ btnPauseExit?.addEventListener('click', () => {
 });
 
 // Operations Monitoring & Leaderboard Dashboard
+const presenceSessionId =
+  (typeof crypto !== 'undefined' && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : `s_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
+
+function sendPresenceHeartbeat() {
+  fetch('/api/heartbeat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId: presenceSessionId }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+setInterval(() => {
+  if (!document.hidden) sendPresenceHeartbeat();
+}, 20000);
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) sendPresenceHeartbeat();
+});
+
+window.addEventListener('pagehide', () => {
+  try {
+    navigator.sendBeacon('/api/leave', JSON.stringify({ sessionId: presenceSessionId }));
+  } catch {}
+});
+
 let opsRankTab = 'wins'; // 'wins' | 'streak'
 let lastOpsData = null;
 let opsPollTimer = null;
@@ -1316,7 +1344,7 @@ function renderOpsLeaderboard() {
 
 async function fetchOpsStats() {
   try {
-    const res = await fetch('/api/stats', { cache: 'no-store' });
+    const res = await fetch(`/api/stats?sid=${encodeURIComponent(presenceSessionId)}`, { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     if (data.status !== 'ok') throw new Error('Invalid stats response');
