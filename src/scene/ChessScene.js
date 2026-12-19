@@ -88,11 +88,30 @@ export class ChessScene {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.065;
+    this.controls.enableRotate = true;
+    this.controls.rotateSpeed = 0.95;
+    this.controls.enableZoom = true;
+    this.controls.enablePan = false;
+    // Allow BOTH left-click drag and right-click drag to freely rotate 360° around the board!
+    this.controls.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: THREE.MOUSE.ROTATE,
+    };
+    this.controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_ROTATE,
+    };
     this.controls.target.set(0, -0.1, 0);
-    this.controls.minDistance = 4.5;
-    this.controls.maxDistance = 20;
-    this.controls.maxPolarAngle = Math.PI * 0.475;
-    this.controls.minPolarAngle = 0.12;
+    this.controls.minDistance = 4.2;
+    this.controls.maxDistance = 22;
+    this.controls.maxPolarAngle = Math.PI * 0.485;
+    this.controls.minPolarAngle = 0.08;
+
+    // Immediately yield camera control whenever the player drags or zooms
+    this.controls.addEventListener('start', () => {
+      this.cameraAnim = null;
+    });
 
     this._onResize = () => {
       const nw = this.container.clientWidth || window.innerWidth;
@@ -293,14 +312,26 @@ export class ChessScene {
     this.pointer = new THREE.Vector2();
     let downX = 0;
     let downY = 0;
+    let isPointerDown = false;
     const dom = this.renderer.domElement;
+
+    // Prevent browser context menu on right-click drag so right-drag rotates smoothly
+    dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
     dom.addEventListener('pointerdown', (e) => {
       downX = e.clientX;
       downY = e.clientY;
+      isPointerDown = true;
+      dom.style.cursor = 'grabbing';
     });
 
     dom.addEventListener('pointermove', (e) => {
+      if (isPointerDown) {
+        dom.style.cursor = 'grabbing';
+        this.hoverHighlight.visible = false;
+        this._updateGhostPreview(null);
+        return;
+      }
       if (this.menuOrbitActive || this.activeSequence) {
         this.hoverHighlight.visible = false;
         this._updateGhostPreview(null);
@@ -321,13 +352,17 @@ export class ChessScene {
     });
 
     dom.addEventListener('pointerleave', () => {
+      isPointerDown = false;
       this.hoveredSquare = null;
       this.hoverHighlight.visible = false;
       this._updateGhostPreview(null);
     });
 
     dom.addEventListener('pointerup', (e) => {
+      isPointerDown = false;
+      dom.style.cursor = 'grab';
       if (this.menuOrbitActive || this.activeSequence) return;
+      if (e.button !== 0 && e.pointerType === 'mouse') return; // Only left-click / tap selects squares
       const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
       if (dist > 6) return;
       const sq = this._raycastSquare(e);
@@ -1382,6 +1417,29 @@ export class ChessScene {
       endTarget: dest.target,
       elapsed: 0,
       duration: 0.65,
+    };
+  }
+
+  /**
+   * Smoothly rotates the camera around the board center by deltaRad (e.g. ±45°)
+   */
+  rotateCameraBy(deltaRad) {
+    if (this.activeSequence || this.menuOrbitActive) return;
+    const target = this.controls.target.clone();
+    const offset = this.camera.position.clone().sub(target);
+    const cos = Math.cos(deltaRad);
+    const sin = Math.sin(deltaRad);
+    const nx = offset.x * cos - offset.z * sin;
+    const nz = offset.x * sin + offset.z * cos;
+    const endPos = new THREE.Vector3(target.x + nx, this.camera.position.y, target.z + nz);
+
+    this.cameraAnim = {
+      startPos: this.camera.position.clone(),
+      endPos,
+      startTarget: target.clone(),
+      endTarget: target.clone(),
+      elapsed: 0,
+      duration: 0.35,
     };
   }
 

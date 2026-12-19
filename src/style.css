@@ -34,6 +34,7 @@ body {
   inset: 0;
   width: 100vw;
   height: 100vh;
+  touch-action: none;
 }
 
 /* ================= START MENU OVERLAY (3 Vertical Options) ================= */

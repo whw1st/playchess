@@ -65,6 +65,8 @@ const btnJoinRoom = document.getElementById('btn-join-room');
 const btnOnlineCancel = document.getElementById('btn-online-cancel');
 
 const camCurrentLabel = document.getElementById('cam-current-label');
+const btnRotLeft = document.getElementById('btn-rot-left');
+const btnRotRight = document.getElementById('btn-rot-right');
 const btnCamReset = document.getElementById('btn-cam-reset');
 const btnCopyPgn = document.getElementById('btn-copy-pgn');
 const mobCopyPgn = document.getElementById('mob-copy-pgn');
@@ -874,6 +876,15 @@ document.querySelectorAll('[data-cam]').forEach((btn) => {
   });
 });
 
+btnRotLeft.addEventListener('click', () => {
+  scene.rotateCameraBy(Math.PI / 4);
+  if (camCurrentLabel) camCurrentLabel.textContent = '自由';
+});
+btnRotRight.addEventListener('click', () => {
+  scene.rotateCameraBy(-Math.PI / 4);
+  if (camCurrentLabel) camCurrentLabel.textContent = '自由';
+});
+
 btnCamReset.addEventListener('click', () => {
   const def = getDefaultCameraPreset();
   setActiveCamButton(def, true);
@@ -1034,7 +1045,7 @@ mobCamBtn.addEventListener('click', () => {
 mobHistoryBtn.addEventListener('click', () => mobDrawer.classList.toggle('hidden'));
 mobDrawerClose.addEventListener('click', () => mobDrawer.classList.add('hidden'));
 
-// Keyboard Shortcuts (Esc: deselect/close modal, R: reset camera, U: undo)
+// Keyboard Shortcuts (Esc: deselect/close modal, R: reset camera, U: undo, Q/E/Arrows: rotate camera)
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
   if (e.key === 'Escape') {
@@ -1047,6 +1058,12 @@ window.addEventListener('keydown', (e) => {
     scene.setCameraPreset(def);
   } else if ((e.key === 'u' || e.key === 'U') && inActiveMatch) {
     handleUndo();
+  } else if ((e.key === 'q' || e.key === 'Q' || e.key === 'ArrowLeft') && inActiveMatch) {
+    scene.rotateCameraBy(Math.PI / 6);
+    if (camCurrentLabel) camCurrentLabel.textContent = '自由';
+  } else if ((e.key === 'e' || e.key === 'E' || e.key === 'ArrowRight') && inActiveMatch) {
+    scene.rotateCameraBy(-Math.PI / 6);
+    if (camCurrentLabel) camCurrentLabel.textContent = '自由';
   }
 });
 
