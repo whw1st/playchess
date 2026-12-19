@@ -1289,12 +1289,24 @@ function sendPresenceHeartbeat() {
   }).catch(() => {});
 }
 
+let presenceTick = 0;
 setInterval(() => {
-  if (!document.hidden) sendPresenceHeartbeat();
-}, 20000);
+  if (document.hidden) return;
+  presenceTick++;
+  if (!inActiveMatch) {
+    // Auto-refresh home page live pill every 5s (also keeps presence heartbeat alive via ?sid=)
+    if (opsModal.classList.contains('hidden')) fetchOpsStats();
+  } else if (presenceTick % 4 === 0) {
+    // Keep presence alive every 20s while in an active match
+    sendPresenceHeartbeat();
+  }
+}, 5000);
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) sendPresenceHeartbeat();
+  if (!document.hidden) {
+    if (!inActiveMatch) fetchOpsStats();
+    else sendPresenceHeartbeat();
+  }
 });
 
 window.addEventListener('pagehide', () => {
