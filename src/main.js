@@ -929,7 +929,12 @@ function handleOnlineMessage(msg) {
   }
 }
 
-// Start Menu Button Handlers
+// Start Menu Button Handlers (with distinct hover tick & click confirm SFX)
+document.querySelectorAll('#start-menu .menu-option').forEach((btn) => {
+  btn.addEventListener('mouseenter', () => chessAudio.playMenuHover());
+  btn.addEventListener('click', () => chessAudio.playMenuClick());
+});
+
 document.getElementById('menu-pve').addEventListener('click', () => enterGame('pve'));
 document.getElementById('menu-pvp').addEventListener('click', () => enterGame('pvp'));
 document.getElementById('menu-online').addEventListener('click', () => {

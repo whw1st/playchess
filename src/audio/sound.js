@@ -143,6 +143,58 @@ class ChessAudio {
   }
 
   /**
+   * Subtle crisp metallic-wood tick when hovering a main menu item
+   */
+  playMenuHover() {
+    const ctx = this._ensureCtx();
+    if (!ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.045);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.09, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
+
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  }
+
+  /**
+   * Distinct authoritative medieval command-confirm chime + low wood latch on menu click
+   */
+  playMenuClick() {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Low solid wood/iron confirm thud
+    this._playWoodTap(155, 0.24, 0);
+
+    // Ascending royal brass fifth chime (A4 -> E5)
+    [440, 659.25].forEach((freq, i) => {
+      const t0 = now + i * 0.045;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.24);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.26);
+    });
+  }
+
+  /**
    * Subtle authentic gear foley matching each medieval character's equipment
    */
   playUnitFoley(unitType) {
