@@ -45,6 +45,7 @@
           </button>
         </div>
       </div>
+      <div class="start-author">作者：JOE</div>
     </div>
 
     <!-- Online Lobby Modal (Cross-Device WebSocket Multiplayer) -->
@@ -92,54 +93,23 @@
       </div>
     </div>
 
-    <!-- Top Status Bar (hidden while in start menu) -->
-    <header class="hud-top game-hud hidden">
-      <div class="brand">
-        <span class="brand-crest">♛</span>
-        <div>
-          <h1>3D 国际象棋</h1>
-          <p class="subtitle" id="mode-subtitle">中世纪黑白军团 · 人机对战</p>
-        </div>
-      </div>
-
-      <div class="center-status-wrap">
+    <!-- Top Center Single-Row Status + Clock Bar -->
+    <div class="top-center-wrap game-hud hidden">
+      <div class="top-center-bar">
         <div class="status-pill" id="status-pill">
           <span class="turn-dot white" id="turn-dot"></span>
           <span id="status-text">白方走棋</span>
         </div>
+        <span class="center-bar-sep"></span>
         <div class="chess-clock" id="chess-clock">
           <span class="clock-side active" id="clock-w">白 10:00</span>
           <span class="clock-sep">|</span>
           <span class="clock-side" id="clock-b">黑 10:00</span>
           <button id="btn-clock-info" class="clock-info-btn" title="10分钟快棋规则：时间归零判负，联机断线自动暂停计时" aria-label="棋钟规则说明">ⓘ</button>
         </div>
-        <div id="selection-readout" class="selection-readout hidden"></div>
       </div>
-
-      <div class="top-actions">
-        <select id="pve-side-select" class="hud-select" title="人机执子方">
-          <option value="w" selected>执白先手</option>
-          <option value="b">执黑后手</option>
-        </select>
-        <select id="difficulty-select" class="hud-select" title="AI 难度">
-          <option value="easy">AI 简单</option>
-          <option value="medium" selected>AI 中等</option>
-          <option value="hard">AI 困难</option>
-        </select>
-        <select id="quality-select" class="hud-select" title="画面质量">
-          <option value="high" selected>画质:高</option>
-          <option value="medium">画质:中</option>
-          <option value="low">画质:低</option>
-        </select>
-        <button id="btn-menu" class="hud-btn">主菜单</button>
-        <button id="btn-ambience" class="hud-btn icon-btn" title="中世纪壁炉氛围音开关" aria-label="壁炉氛围音开关">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c1 3 4 5 4 9a4 4 0 1 1-8 0c0-2 1-4 2-5 0 2 1 3 2 3 0-3-1-5 0-7z"/><path d="M9 18h6v4H9z"/></svg>
-        </button>
-        <button id="btn-sound" class="hud-btn icon-btn" title="音效开关" aria-label="音效开关">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-        </button>
-      </div>
-    </header>
+      <div id="selection-readout" class="selection-readout hidden"></div>
+    </div>
 
     <!-- Inline Incoming Draw Offer Banner -->
     <div id="draw-offer-bar" class="draw-offer-bar hidden">
@@ -148,8 +118,16 @@
       <button id="btn-draw-decline" class="hud-btn">继续对战</button>
     </div>
 
-    <!-- Left Floating Controls -->
+    <!-- Left Unified Aligned Column -->
     <aside class="hud-left game-hud hidden">
+      <div class="brand">
+        <span class="brand-crest">♛</span>
+        <div>
+          <h1>3D 国际象棋</h1>
+          <p class="subtitle" id="mode-subtitle">中世纪黑白军团 · 人机对战</p>
+        </div>
+      </div>
+
       <div class="panel-section">
         <div class="panel-label row-between"><span>视角控制</span><b id="cam-current-label" class="mat-adv">白方</b></div>
         <div class="btn-grid">
@@ -160,7 +138,7 @@
           <button class="hud-btn" data-cam="showcase">立体斜视</button>
           <button class="hud-btn" data-cam="top">俯视</button>
         </div>
-        <button id="btn-cam-reset" class="hud-btn full-w" style="margin-top:6px;">↺ 复位默认视角 (R)</button>
+        <button id="btn-cam-reset" class="hud-btn full-w" style="margin-top:5px;">↺ 复位默认视角 (R)</button>
       </div>
 
       <div class="panel-section">
@@ -189,12 +167,40 @@
       <div class="panel-hint">
         选中棋子后悬停预览落点：<br />
         <span style="color:#5bb8ff">蓝色虚影</span>=可走 · <span style="color:#ff5b62">红色轮廓</span>=超范围<br />
-        右键 / 拖拽旋转视角 · 滚轮缩放
+        左/右键拖拽旋转 · 滚轮缩放
       </div>
     </aside>
 
-    <!-- Right Floating Panel -->
+    <!-- Right Unified Aligned Column (Settings 2-row + Captured + History + Turn Counter) -->
     <aside class="hud-right game-hud hidden">
+      <div class="panel-section top-controls-card">
+        <div class="ctrl-row-1">
+          <select id="pve-side-select" class="hud-select" title="人机执子方">
+            <option value="w" selected>执白先手</option>
+            <option value="b">执黑后手</option>
+          </select>
+          <select id="difficulty-select" class="hud-select" title="AI 难度">
+            <option value="easy">AI 简单</option>
+            <option value="medium" selected>AI 中等</option>
+            <option value="hard">AI 困难</option>
+          </select>
+        </div>
+        <div class="ctrl-row-2">
+          <select id="quality-select" class="hud-select" title="画面质量">
+            <option value="high" selected>画质:高</option>
+            <option value="medium">画质:中</option>
+            <option value="low">画质:低</option>
+          </select>
+          <button id="btn-menu" class="hud-btn">主菜单</button>
+          <button id="btn-ambience" class="hud-btn icon-btn" title="中世纪壁炉氛围音开关" aria-label="壁炉氛围音开关">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c1 3 4 5 4 9a4 4 0 1 1-8 0c0-2 1-4 2-5 0 2 1 3 2 3 0-3-1-5 0-7z"/><path d="M9 18h6v4H9z"/></svg>
+          </button>
+          <button id="btn-sound" class="hud-btn icon-btn" title="音效开关" aria-label="音效开关">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          </button>
+        </div>
+      </div>
+
       <div class="panel-section">
         <div class="panel-label row-between"><span>白方吃子</span><b class="mat-adv" id="mat-white"></b></div>
         <div class="captured-row" id="captured-by-white"></div>
@@ -213,6 +219,28 @@
         </div>
         <div class="move-list" id="move-list">
           <div class="empty-history">尚未走棋，点击白方棋子开始对局</div>
+        </div>
+      </div>
+
+      <!-- Delta Force Style Tactical Turn Counter aligned inside Right Column -->
+      <div class="delta-turn-hud" id="delta-turn-hud">
+        <div class="delta-accent-bar"></div>
+        <div class="delta-body">
+          <div class="delta-top-meta">
+            <span class="delta-tag">当前回合</span>
+            <span class="delta-side-badge" id="delta-side-badge">白方行动</span>
+          </div>
+          <div class="delta-digits-row">
+            <span class="delta-main-num" id="delta-turn-num">01</span>
+            <span class="delta-slash">/</span>
+            <div class="delta-sub-col">
+              <span class="delta-sub-num" id="delta-ply-num">00</span>
+              <span class="delta-sub-label">总步数</span>
+            </div>
+          </div>
+          <div class="delta-ticks">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
         </div>
       </div>
     </aside>
@@ -251,28 +279,6 @@
 
     <!-- Screen Reader Live Region for Accessibility -->
     <div id="aria-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
-
-    <!-- Bottom-Right Delta Force Style Tactical Turn Counter -->
-    <div class="delta-turn-hud game-hud hidden" id="delta-turn-hud">
-      <div class="delta-accent-bar"></div>
-      <div class="delta-body">
-        <div class="delta-top-meta">
-          <span class="delta-tag">当前回合</span>
-          <span class="delta-side-badge" id="delta-side-badge">白方行动</span>
-        </div>
-        <div class="delta-digits-row">
-          <span class="delta-main-num" id="delta-turn-num">01</span>
-          <span class="delta-slash">/</span>
-          <div class="delta-sub-col">
-            <span class="delta-sub-num" id="delta-ply-num">00</span>
-            <span class="delta-sub-label">总步数</span>
-          </div>
-        </div>
-        <div class="delta-ticks">
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-        </div>
-      </div>
-    </div>
 
     <!-- Restart Confirmation Modal -->
     <div id="restart-modal" class="modal-backdrop hidden">
